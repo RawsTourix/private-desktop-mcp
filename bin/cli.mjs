@@ -1217,7 +1217,7 @@ async function runBuildNative() {
   const destPath = defaultNativeInstallPath();
   try {
     if (!opts.json) logLine("info", "🦀 Compiling zero-dependency Rust accelerator (pcc-native)...");
-    const res = spawnSync("cargo", ["build", "--release", "--manifest-path", manifestPath, "--target-dir", tmpTargetDir], {
+    const res = spawnSync("cargo", ["build", "--locked", "--offline", "--release", "--manifest-path", manifestPath, "--target-dir", tmpTargetDir], {
       encoding: "utf8",
       timeout: 180000,
       windowsHide: true
@@ -1234,9 +1234,10 @@ async function runBuildNative() {
     resetNativeBinaryCache();
     const ver = spawnSync(destPath, ["version"], { encoding: "utf8", timeout: 2000, windowsHide: true });
     const elapsedMs = Date.now() - t0;
-    const out = { ok: true, binaryPath: destPath, version: String(ver.stdout || "").trim(), elapsedMs };
+    const sha256 = crypto.createHash("sha256").update(await fsp.readFile(destPath)).digest("hex");
+    const out = { ok: true, binaryPath: destPath, sha256, version: String(ver.stdout || "").trim(), elapsedMs };
     if (opts.json) console.log(JSON.stringify(out, null, 2));
-    else console.log(`✅ Built and installed native Rust accelerator in ${formatElapsed(elapsedMs)} → ${destPath}\n   All future \`pcc\` and \`npx\` sessions will automatically use rust-native (<1ms indexing).`);
+    else console.log(`✅ Built and installed native Rust accelerator in ${formatElapsed(elapsedMs)} → ${destPath}\n   Native acceleration remains disabled until PCC_NATIVE_BIN and PCC_NATIVE_SHA256 are explicitly set (SHA256: ${sha256}).`);
   } catch (err) {
     if (opts.json) console.log(JSON.stringify({ ok: false, error: err?.message || String(err) }, null, 2));
     else console.error("❌ Native build failed: " + (err?.message || err));

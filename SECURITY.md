@@ -26,3 +26,7 @@ No upstream relay is selected automatically. Cloud connections require an explic
 ### Restricted execution (phase II)
 
 The CLI defaults to read-only; `--full-access` explicitly enables mutation. Under `--allow-dir`, only known scoped filesystem tools and validated batches are permitted; arbitrary shell, external tools, forwarding, screenshot and process-history access are blocked. Unknown upstream read-only annotations do not grant access in strict read-only mode. The loopback gateway requires a secret. These restrictions are defense in depth, not OS sandboxing; unscoped full access remains powerful.
+
+### Supply-chain controls (phase III)
+
+Install only with `npm ci --ignore-scripts`. The lock policy requires npm-registry tarballs and SHA-512 integrity and rejects new install-hook packages or versions pending review. CI runs a separate npm vulnerability audit; its result is not a malware certificate. The private fork cannot be published with npm accidentally. Native acceleration requires an explicit absolute binary path (`PCC_NATIVE_BIN`) and separately trusted SHA-256 (`PCC_NATIVE_SHA256`); automatic PATH discovery is disabled. Compile locally from reviewed sources with locked/offline Cargo. Hash checks are not protection against a hostile local account able to replace executable files. Worker deployment requires an independently installed and verified Wrangler version.

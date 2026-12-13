@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -40,33 +41,18 @@ export function defaultNativeInstallPath({ env = process.env, platform = process
   return path.join(configDir, "bin", platform === "win32" ? "pcc-native.exe" : "pcc-native");
 }
 
-let cachedNativeBin = undefined;
-export function resetNativeBinaryCache() {
-  cachedNativeBin = undefined;
-}
-
-export function findNativeBinary({ env = process.env, platform = process.platform, force = false } = {}) {
-  if (!force && cachedNativeBin !== undefined) return cachedNativeBin;
-  const exe = platform === "win32" ? "pcc-native.exe" : "pcc-native";
-  const candidates = [
-    String(env.PCC_NATIVE_BIN || "").trim(),
-    defaultNativeInstallPath({ env, platform }),
-    path.join(REPO_ROOT, "native", "pcc-native", "target", "release", exe),
-    path.join(REPO_ROOT, "native", "bin", exe)
-  ].filter(Boolean);
-  for (const c of candidates) {
-    try { if (fs.existsSync(c)) { cachedNativeBin = c; return c; } } catch {}
-  }
-  // Check PATH as final fallback
+// Native code is disabled unless the local operator explicitly pins a binary.
+export function resetNativeBinaryCache() {}
+export function findNativeBinary({ env = process.env } = {}) {
+  const candidate = String(env.PCC_NATIVE_BIN || "").trim();
+  const expected = String(env.PCC_NATIVE_SHA256 || "").trim().toLowerCase();
+  if (!path.isAbsolute(candidate) || !/^[a-f0-9]{64}$/.test(expected)) return null;
   try {
-    const r = spawnSync(exe, ["version"], { encoding: "utf8", timeout: 1000, windowsHide: true });
-    if (!r.error && r.status === 0 && String(r.stdout || "").includes("pcc-native")) {
-      cachedNativeBin = exe;
-      return exe;
-    }
-  } catch {}
-  cachedNativeBin = null;
-  return null;
+    const st = fs.lstatSync(candidate);
+    if (!st.isFile() || st.isSymbolicLink()) return null;
+    const actual = crypto.createHash("sha256").update(fs.readFileSync(candidate)).digest("hex");
+    return actual === expected ? candidate : null;
+  } catch { return null; }
 }
 
 let cachedCargoAvailable = null;
@@ -82,6 +68,7 @@ export function hasCargo() {
 }
 
 function execNativeJson(bin, args, timeoutMs = 8000) {
+  if (findNativeBinary() !== bin) return Promise.reject(new Error("Native binary is not explicitly pinned or has changed"));
   return new Promise((resolve, reject) => {
     execFile(bin, args, { encoding: "utf8", timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
       if (err) { reject(err); return; }
