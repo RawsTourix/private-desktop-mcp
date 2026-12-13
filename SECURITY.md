@@ -30,3 +30,7 @@ The CLI defaults to read-only; `--full-access` explicitly enables mutation. Unde
 ### Supply-chain controls (phase III)
 
 Install only with `npm ci --ignore-scripts`. The lock policy requires npm-registry tarballs and SHA-512 integrity and rejects new install-hook packages or versions pending review. CI runs a separate npm vulnerability audit; its result is not a malware certificate. The private fork cannot be published with npm accidentally. Native acceleration requires an explicit absolute binary path (`PCC_NATIVE_BIN`) and separately trusted SHA-256 (`PCC_NATIVE_SHA256`); automatic PATH discovery is disabled. Compile locally from reviewed sources with locked/offline Cargo. Hash checks are not protection against a hostile local account able to replace executable files. Worker deployment requires an independently installed and verified Wrangler version.
+
+### Local consent and encrypted Windows storage (phase IV)
+
+The CLI requires local terminal approval for operations outside a small known file-read set. Full access does not mean automatic approval. Windows secrets for device, E2EE and mesh state are stored using DPAPI CurrentUser; do not copy or reuse legacy plaintext records. A local account compromise remains outside this protection boundary. The dependency audit remains a release blocker.

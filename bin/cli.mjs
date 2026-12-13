@@ -20,6 +20,8 @@ import { createPolicy } from "./policy.mjs";
 import { createWorkspaceIndex, findNativeBinary, defaultNativeInstallPath, resetNativeBinaryCache, hasCargo, loadIndexConfig } from "./workspace-index.mjs";
 import { createTurboEngine, collectMachineContext, hasRipgrep } from "./turbo-engine.mjs";
 import { createLocalBridge } from "./local-bridge.mjs";
+import { readSecretFile, writeSecretFile } from "./secret-store.mjs";
+import { createConsoleApprover } from "./local-approval.mjs";
 import { SUPPORTED_CLIENTS, configureMcpClient } from "./client-setup.mjs";
 import { DEFAULT_TAILSCALE_HTTPS_PORT, DEFAULT_TAILSCALE_DIRECT_PORT, getTailscaleStatus, buildTailscaleNodeUrls } from "./tailscale.mjs";
 import { startTailscaleNodeServer, readIncomingBody, sendJson } from "./tailscale-node.mjs";
@@ -225,15 +227,16 @@ const hubBaseOptions = () => ({
 
 const readSavedE2eeKey = () => {
   try {
-    const k = JSON.parse(fs.readFileSync(e2eeKeyPath, "utf8"));
+    const k = readSecretFile(e2eeKeyPath);
     return isValidPublicKey(k?.publicKey) && typeof k?.privateKeyPkcs8 === "string" ? k : null;
   } catch { return null; }
 };
 async function loadOrCreateE2eeKeyPair() {
   const existing = readSavedE2eeKey();
   if (existing) return existing;
+  if (fs.existsSync(e2eeKeyPath)) throw Error("Existing E2EE key cannot be read safely. Rotate it locally before continuing.");
   const created = await generateE2eeKeyPair();
-  writeFileAtomic(e2eeKeyPath, JSON.stringify(created, null, 2), { mode: 0o600 });
+  writeSecretFile(e2eeKeyPath, created);
   return created;
 }
 
@@ -362,7 +365,7 @@ localBridge = createLocalBridge({
   localBaseUrl, localGatewayToken, policy, isGatewayHealthy: () => gatewayHealthy, turboEngine, version: PKG_VERSION,
   e2eeKeyPair, e2eeRequired: opts.e2eeRequired,
   getExtraSecrets: () => [activeCreds?.token || "", opts.sharedToken || "", opts.relayToken || "", opts.peerToken || "", e2eeKeyPair?.privateKeyPkcs8 || ""],
-  debug, trace, inflightControllers,
+  debug, trace, inflightControllers, approveLocal: createConsoleApprover(),
   onStats: ({ failed }) => { sessionCalls++; if (failed) sessionFails++; }
 });
 
@@ -390,8 +393,8 @@ async function pushToolManifest(ws, { refreshFromGateway = false } = {}) {
   } catch {}
 }
 
-const saved = () => { try { const entry = JSON.parse(fs.readFileSync(configPath, "utf8")); return opts.relay && entry.relayOrigin === opts.relay ? entry : null; } catch { return null; } };
-const store = (x) => writeFileAtomic(configPath, JSON.stringify({ ...x, relayOrigin: requireRelay() }, null, 2), { mode: 0o600 });
+const saved = () => { try { const entry = readSecretFile(configPath); return opts.relay && entry.relayOrigin === opts.relay ? entry : null; } catch { return null; } };
+const store = (x) => writeSecretFile(configPath, { ...x, relayOrigin: requireRelay() });
 const forget = () => { try { fs.unlinkSync(configPath); } catch {} };
 
 function rotateLogIfNeeded(filePath) {
@@ -725,7 +728,7 @@ function baseDiagSnapshot() {
   const nativeBinPath = findNativeBinary();
   const cargoAvailable = hasCargo();
   const nativeHint = !nativeBinPath && cargoAvailable
-    ? "Cargo detected; run `npx --yes @juexibobi/private-desktop-mcp@latest build-native` (or `pcc build-native`) to compile the ~1ms Rust accelerator."
+    ? "Cargo detected; run `node bin/cli.mjs build-native` (or `pcc build-native`) to compile the ~1ms Rust accelerator."
     : null;
   return {
     creds,
@@ -1105,7 +1108,7 @@ async function runKeygen() {
   if (opts.json) {
     console.log(JSON.stringify({ ok: true, version: E2EE_VERSION, publicKey: kp.publicKey, keyPath: e2eeKeyPath, createdAt: kp.createdAt }, null, 2));
   } else {
-    console.log(`E2EE X25519 Keypair Ready (${e2eeKeyPath}, mode 0600)\nPublic Key: ${kp.publicKey}\nStart desktop node with: pcc up --e2ee  (or --e2ee-required)`);
+    console.log(`E2EE X25519 Keypair Ready (${e2eeKeyPath}, protected local secret storage)\nPublic Key: ${kp.publicKey}\nStart desktop node with: pcc up --e2ee  (or --e2ee-required)`);
   }
 }
 
@@ -1248,7 +1251,7 @@ async function runBuildNative() {
 }
 
 const HELP_TEXT = `Private Desktop MCP v${PKG_VERSION} (bin: pcc | private-desktop-mcp)
-Fastest start: run \`pcc\` (or \`npx @juexibobi/private-desktop-mcp\`) inside any folder!
+Fastest start: run \`pcc\` (or \`node bin/cli.mjs\`) inside any folder!
 Subcommands:
   up (default)                 ALL-IN-ONE daemon: Native Turbo Engine (<30ms) + Cloudflare Cloud (Gemini Web) + auto-Tailscale P2P
   connect                      Pair & connect to Cloudflare relay (or --tailscale / --hybrid)

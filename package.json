@@ -35,7 +35,9 @@
     "AGENTS.md",
     "README.md",
     "LICENSE",
-    "native/pcc-native/Cargo.lock"
+    "native/pcc-native/Cargo.lock",
+    "bin/secret-store.mjs",
+    "bin/local-approval.mjs"
   ],
   "repository": {
     "type": "git",
@@ -43,7 +45,7 @@
   },
   "homepage": "https://github.com/RawsTourix/private-desktop-mcp",
   "scripts": {
-    "test": "npm run audit:lock && node --check core/e2ee.mjs && node --check core/mcp-hub.mjs && node --check bin/cli.mjs && node --check bin/workspace-index.mjs && node --check bin/turbo-engine.mjs && node --check bin/local-bridge.mjs && node --check bin/tailscale.mjs && node --check bin/tailscale-node.mjs && node --check bin/tailscale-hub.mjs && node --check bin/policy.mjs && node --check bin/client-setup.mjs && node --check bin/relay-auth.mjs && node --check bin/proxy.mjs && node --check gateway.mjs && node --check worker/index.mjs && node --check worker/auth.mjs && node --test tests/*.test.mjs",
+    "test": "npm run audit:lock && node --check core/e2ee.mjs && node --check core/mcp-hub.mjs && node --check bin/secret-store.mjs && node --check bin/local-approval.mjs && node --check bin/cli.mjs && node --check bin/workspace-index.mjs && node --check bin/turbo-engine.mjs && node --check bin/local-bridge.mjs && node --check bin/tailscale.mjs && node --check bin/tailscale-node.mjs && node --check bin/tailscale-hub.mjs && node --check bin/policy.mjs && node --check bin/client-setup.mjs && node --check bin/relay-auth.mjs && node --check bin/proxy.mjs && node --check gateway.mjs && node --check worker/index.mjs && node --check worker/auth.mjs && node --test tests/*.test.mjs",
     "build:native": "cargo build --locked --offline --release --manifest-path native/pcc-native/Cargo.toml",
     "deploy:worker": "wrangler deploy --config wrangler.toml --keep-vars",
     "audit:lock": "node scripts/check-lock.mjs"

@@ -1,3 +1,4 @@
+import { needsLocalApproval } from "./local-approval.mjs";
 import { DEFAULT_HUB_VERSION, SUPPORTED_PROTOCOL_VERSIONS, transformRpcJsonOrSse, createLaneRegistry } from "../core/mcp-hub.mjs";
 import { E2EE_VERSION, E2EE_HEADER, isEncryptedEnvelope, encryptEnvelope, decryptEnvelope, isValidPublicKey } from "../core/e2ee.mjs";
 import {
@@ -73,7 +74,7 @@ export function createLocalBridge({
   localBaseUrl, localGatewayToken, policy, isGatewayHealthy, turboEngine = null,
   version = DEFAULT_HUB_VERSION, getExtraSecrets = () => [], defaultTimeoutMs = 70000,
   maxResponseBytes = 16 * 1024 * 1024, e2eeKeyPair = null, e2eeRequired = false,
-  debug = false, trace = false,
+  debug = false, trace = false, approveLocal = null,
   log = logLine, fetcher = fetch, inflightControllers = new Map(), onStats = null
 } = {}) {
   if (!localBaseUrl) throw new Error("createLocalBridge requires localBaseUrl");
@@ -226,6 +227,14 @@ export function createLocalBridge({
       }
     }
 
+    // Local consent is separate from remote authentication and tool annotations.
+    if (approveLocal && parsedRpc && needsLocalApproval(parsedRpc)) {
+      let allowed = false;
+      try { allowed = await approveLocal(parsedRpc, { signal }); } catch {}
+      if (!allowed || signal?.aborted) {
+        return wrapE2ee({ status: 200, headers: { "content-type": "application/json" }, body: buildPolicyBlockedResponse(parsedRpc.id, "Local approval denied, unavailable or timed out"), failed: true, blocked: true, redactedCount: 0, elapsedMs: Date.now() - started });
+      }
+    }
     // 2. Zero-hop In-Process Turbo Fast-Path (with optional true progressive SSE streaming for turbo_exec)
     if (turboEngine && parsedRpc?.method === "tools/call" && typeof parsedRpc.params?.name === "string" && turboEngine.canHandleTool(parsedRpc.params.name, parsedRpc.params?.arguments || {})) {
       const { controller, cleanup } = attachTimeoutAbort(reqId, signal, timeoutMs, "Turbo tool", inflightControllers);

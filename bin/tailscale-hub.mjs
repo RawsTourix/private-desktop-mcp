@@ -9,7 +9,8 @@ import {
   normalizeAuditEntry, runPool, resolveDeviceFromList, createWsRpcChannel, createMcpHubCore, renderAdminDashboard
 } from "../core/mcp-hub.mjs";
 import { isTailscaleIp, isTailscaleTarget } from "./proxy.mjs";
-import { logLine, writeFileAtomic } from "./logging.mjs";
+import { logLine } from "./logging.mjs";
+import { readSecretFile, writeSecretFile } from "./secret-store.mjs";
 import {
   DEFAULT_TAILSCALE_HTTPS_PORT, DEFAULT_TAILSCALE_DIRECT_PORT, authorizeTailscaleRequest,
   buildAllowedTailscaleHosts, buildTailscaleNodeUrls, createWhoIsResolver, getTailscaleStatus,
@@ -97,7 +98,7 @@ export class TailnetMeshHub {
       version: this.version, serverName: "private-desktop-mcp-tailnet-hub", hubLabel: "Private Desktop MCP Tailnet Hub",
       hubMode: "tailscale-mesh", cacheHeaderName: "x-pcc-hub-cache",
       extraHint: "Devices on your Tailscale network are discovered automatically when running `private-desktop-mcp serve`.",
-      connectCommand: "npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp serve",
+      connectCommand: "node bin/cli.mjs serve",
       readOnlyBlockMessage: (d) => `Blocked by Tailnet Hub: device "${d.name}" is locked in read-only mode (call relay_set_device_policy to unlock).`,
       offlineMessage: (d) => `Device "${d.name}" is offline; call relay_list_devices to refresh Tailscale peers.`,
       noDeviceMessage: "No Tailscale or relay desktop device is currently online.",
@@ -132,7 +133,7 @@ export class TailnetMeshHub {
   loadState() {
     if (!this.statePath) return;
     try {
-      const raw = JSON.parse(fs.readFileSync(this.statePath, "utf8"));
+      const raw = readSecretFile(this.statePath);
       if (typeof raw.selectedDeviceId === "string") this.selectedDeviceId = raw.selectedDeviceId;
       for (const [id, ov] of Object.entries(raw.policyOverrides || {})) if (ov && typeof ov === "object") this.policyOverrides.set(id, { ...ov });
       for (const [id, dev] of Object.entries(raw.pairedDevices || {})) if (dev && typeof dev === "object" && dev.id && dev.hash) this.pairedDevices.set(id, dev);
@@ -142,7 +143,7 @@ export class TailnetMeshHub {
   saveState() {
     if (!this.statePath) return;
     try {
-      writeFileAtomic(this.statePath, JSON.stringify({ selectedDeviceId: this.selectedDeviceId, policyOverrides: Object.fromEntries(this.policyOverrides), pairedDevices: Object.fromEntries(this.pairedDevices) }, null, 2), { mode: 0o600 });
+      writeSecretFile(this.statePath, { selectedDeviceId: this.selectedDeviceId, policyOverrides: Object.fromEntries(this.policyOverrides), pairedDevices: Object.fromEntries(this.pairedDevices) });
     } catch (err) { this.log("warn", "Failed to save hub state: " + (err?.message || err)); }
   }
 

@@ -19,3 +19,11 @@ Default CLI mode is read-only. Use `--full-access` deliberately, and only in an 
 ## Phase III: supply chain
 
 The first CI run failed before tests: es-abstract 1.24.2 had an inconsistent lock manifest. Restored its three discrepant dependency ranges from https://github.com/ljharb/es-abstract/blob/v1.24.2/package.json without changing tarball hashes or versions. The initial inventory contains 728 non-root npm package entries, 4 lifecycle hooks and 10 deprecated entries; all recorded tarballs have registry URLs and integrity fields. Rust lockfile lists only the local crate. These are metadata findings, not a full source or malware audit. Added lock validation, audit job, native opt-in hash pinning, private package namespace and no implicit Wrangler download. Known vulnerability results and complete install/runtime code review remain pending.
+
+## Phase IV: secrets and interactive consent
+
+Windows device credentials, E2EE private keys and mesh hub state use DPAPI CurrentUser, with no plaintext fallback on write. Legacy plaintext records must be revoked/rotated; an unreadable existing E2EE key is not silently overwritten. Non-Windows storage retains owner-only file permissions. DPAPI does not protect against code running as the same Windows user. Existing MCP client config secrets, process environment, local ACL and OS isolation are separate concerns.
+
+The actual CLI supplies a local terminal approval callback to the shared bridge. Mutating, unknown, forwarded and batch calls, plus sensitive read tools, require one-time local confirmation of the request. Noninteractive sessions, concurrent prompts, oversized requests and timeouts deny rather than auto-approve. This does not authenticate the local terminal against other processes or create a shell sandbox. Unit tests cover mocked DPAPI and denied requests; real Windows DPAPI and interactive tests remain required.
+
+CI 49121163862: audit lock passed, npm audit reported 22 findings (1 critical, 10 high, 11 moderate); npm ci failed on rope-sequence ^1.4.0. Added a separate registry-resolved lock candidate artifact job without executing package scripts or auto-committing dependency updates. Review the candidate before adoption. No vulnerability has been declared resolved by this change.
