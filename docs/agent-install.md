@@ -1,5 +1,7 @@
 # Install & Connect Private Desktop MCP with an Agent
 
+> **Self-hosted fork:** use the audited local checkout, not the upstream npm package. Set `PCC_RELAY_URL` to your own HTTPS Worker before any cloud operation; `.invalid` addresses are placeholders. Start in a disposable VM with read-only access. The directory policy is not an OS sandbox.
+
 Last reviewed: 2026-11-25
 
 This guide is written for both people and AI coding agents (Claude Code, Codex, Cursor, VS Code Copilot, Gemini CLI, OpenClaw, Windsurf, and Antigravity).
@@ -18,7 +20,7 @@ Install and configure Private Desktop MCP for me using the official instructions
 https://github.com/KFCheems/private-desktop-mcp/blob/main/docs/agent-install.md
 
 Before changing anything:
-1. Identify my operating system and AI client(s), and run `npx --yes @juexibobi/private-desktop-mcp@latest doctor --json`.
+1. Identify my operating system and AI client(s), and run `node bin/cli.mjs doctor --json`.
 2. Ask whether I want to:
    (a) register the remote MCP server in my AI client,
    (b) pair/connect this computer as a controllable desktop device (and whether to use `--readonly` or `--allow-dir`), or
@@ -36,7 +38,7 @@ Before changing anything:
 Run the built-in JSON doctor to verify Node.js (`>=20.18.1`), effective system proxy (Windows WinINET / macOS `scutil` / environment), relay reachability, and local pairing state:
 
 ```bash
-npx --yes @juexibobi/private-desktop-mcp@latest doctor --json
+node bin/cli.mjs doctor --json
 ```
 
 ### Step 2: Register the Remote MCP Server in the AI Client
@@ -45,7 +47,7 @@ npx --yes @juexibobi/private-desktop-mcp@latest doctor --json
 
 - **Claude Code**:
   ```bash
-  claude mcp add --transport http private-desktop https://private-desktop-device-relay.ljx2043979076.workers.dev/mcp
+  claude mcp add --transport http private-desktop https://your-worker.example.invalid/mcp
   ```
   Or install from the plugin marketplace:
   ```text
@@ -75,13 +77,13 @@ For `claude-code`, `claude-desktop`, `cursor`, `vscode`, `codex`, `gemini`, or `
 
 1. **Preview first (`--dry-run --json`)**:
    ```bash
-   npx --yes @juexibobi/private-desktop-mcp@latest setup-client <client> --dry-run --json
+   node bin/cli.mjs setup-client <client> --dry-run --json
    ```
    *(If the user self-hosts their own Cloudflare Worker, append `--relay https://<their-worker-domain>`.)*
 2. Show the user `path`, `action`, and `preview`, and wait for confirmation.
 3. **Apply**:
    ```bash
-   npx --yes @juexibobi/private-desktop-mcp@latest setup-client <client> --json
+   node bin/cli.mjs setup-client <client> --json
    ```
 
 ### Step 3: Choose Transport & Start Device Connector / Tailnet Hub
@@ -90,31 +92,31 @@ For `claude-code`, `claude-desktop`, `cursor`, `vscode`, `codex`, `gemini`, or `
 If `doctor --json` reports `tailscale.running: true`:
 1. On each desktop to control:
    ```bash
-   npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp serve --readonly --allow-dir "<workspace_path>" --json
+   node bin/cli.mjs serve --readonly --allow-dir "<workspace_path>" --json
    ```
    *(Omit `--readonly` for full shell/write access.)*
 2. For multiple Tailscale machines, start the zero-server **Tailnet Mesh Hub** on the AI client machine:
    ```bash
-   npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp hub --json
+   node bin/cli.mjs hub --json
    ```
    Then preview client configuration pointing to the Hub (`--hub`) or a direct Tailscale node (`--tailscale`):
    ```bash
-   npx --yes @juexibobi/private-desktop-mcp@latest setup-client <client> --hub --dry-run --json
+   node bin/cli.mjs setup-client <client> --hub --dry-run --json
    ```
 
 #### Option 2: Cloudflare Worker Relay (or Hybrid Dual-Transport)
 1. Choose the appropriate safety profile with the user:
    - **Read-only + Workspace Jail (Safest default for exploration/debugging)**:
      ```bash
-     npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp connect --readonly --allow-dir "<workspace_path>" --json
+     node bin/cli.mjs connect --readonly --allow-dir "<workspace_path>" --json
      ```
    - **Full Desktop Commander access (Filesystem + Shell + Process management)**:
      ```bash
-     npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp connect --json
+     node bin/cli.mjs connect --json
      ```
    - **Hybrid (BOTH Tailscale P2P AND Cloudflare Relay simultaneously)**:
      ```bash
-     npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp connect --hybrid --json
+     node bin/cli.mjs connect --hybrid --json
      ```
 2. If `"paired": false`, the connector emits a single JSON line:
    ```json

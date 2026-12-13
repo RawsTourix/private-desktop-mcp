@@ -1,2 +1,2 @@
 [mcp_servers.private_desktop]
-url = "https://private-desktop-device-relay.ljx2043979076.workers.dev/mcp"
+url = "https://your-worker.example.invalid/mcp"

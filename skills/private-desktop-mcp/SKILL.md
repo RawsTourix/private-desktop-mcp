@@ -3,6 +3,8 @@ name: private-desktop-mcp
 description: Operate and orchestrate remote Windows, macOS, and Linux desktops through Private Desktop MCP (Cloudflare Worker + Durable Object WebSocket relay + local Desktop Commander gateway). Use when the user wants to inspect or switch paired desktop devices, run cross-machine commands or file operations, configure MCP clients, diagnose relay/proxy connectivity, or manage read-only and DLP guardrails.
 ---
 
+> **Self-hosted fork:** use the audited local checkout, not the upstream npm package. Set `PCC_RELAY_URL` to your own HTTPS Worker before any cloud operation; `.invalid` addresses are placeholders. Start in a disposable VM with read-only access. The directory policy is not an OS sandbox.
+
 # Private Desktop MCP Skill
 
 Use this skill when interacting with a **Private Desktop MCP** remote server (`/mcp`) or managing the local `@juexibobi/private-desktop-mcp` connector CLI.
@@ -58,7 +60,7 @@ When a `tools/call` fails with `errorCode: "NO_DEVICE_ONLINE"`, `"SELECTED_DEVIC
 2. If other devices are online, call `relay_select_device` or retry with `_device`.
 3. If no device is online, give the user the exact connector command:
    ```powershell
-   npx.cmd --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp connect
+   node bin/cli.mjs connect
    ```
 
 ## 2. Local Connector CLI & Client Setup (Machine-Readable `--json`)
@@ -67,20 +69,20 @@ When running local shell commands on a machine to diagnose, pair, or configure P
 
 | Task | Command |
 |---|---|
-| End-to-end health, proxy & Tailscale check | `npx --yes @juexibobi/private-desktop-mcp@latest doctor --json` |
-| Tailscale-only preflight check | `npx --yes @juexibobi/private-desktop-mcp@latest doctor --tailscale --json` |
-| Check local pairing, port & Tailscale state | `npx --yes @juexibobi/private-desktop-mcp@latest status --json` |
-| Export sanitized diagnostic bundle | `npx --yes @juexibobi/private-desktop-mcp@latest report --json` |
-| Preview client config (`--dry-run`) | `npx --yes @juexibobi/private-desktop-mcp@latest setup-client <client> --dry-run --json` |
-| Preview client config for local Tailnet Hub | `npx --yes @juexibobi/private-desktop-mcp@latest setup-client <client> --hub --dry-run --json` |
-| Apply client config | `npx --yes @juexibobi/private-desktop-mcp@latest setup-client <client> --json` |
-| All-in-One unified daemon (Cloud + Tailscale + Turbo) | `npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp up --json` |
-| Unified daemon bridging entire Tailnet to Cloud AI | `npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp up --bridge-tailnet --json` |
-| Run live Turbo performance benchmark | `npx --yes @juexibobi/private-desktop-mcp@latest bench --json` |
-| Serve desktop over Tailscale P2P (zero cloud) | `npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp serve --json` |
-| Start multi-device Tailnet Mesh Hub | `npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp hub --json` |
-| Hybrid mode (Tailscale P2P + Cloudflare) | `npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp connect --hybrid --json` |
-| Connect in read-only jailed mode | `npx --yes @juexibobi/private-desktop-mcp@latest connect --readonly --allow-dir <dir> --json` |
+| End-to-end health, proxy & Tailscale check | `node bin/cli.mjs doctor --json` |
+| Tailscale-only preflight check | `node bin/cli.mjs doctor --tailscale --json` |
+| Check local pairing, port & Tailscale state | `node bin/cli.mjs status --json` |
+| Export sanitized diagnostic bundle | `node bin/cli.mjs report --json` |
+| Preview client config (`--dry-run`) | `node bin/cli.mjs setup-client <client> --dry-run --json` |
+| Preview client config for local Tailnet Hub | `node bin/cli.mjs setup-client <client> --hub --dry-run --json` |
+| Apply client config | `node bin/cli.mjs setup-client <client> --json` |
+| All-in-One unified daemon (Cloud + Tailscale + Turbo) | `node bin/cli.mjs up --json` |
+| Unified daemon bridging entire Tailnet to Cloud AI | `node bin/cli.mjs up --bridge-tailnet --json` |
+| Run live Turbo performance benchmark | `node bin/cli.mjs bench --json` |
+| Serve desktop over Tailscale P2P (zero cloud) | `node bin/cli.mjs serve --json` |
+| Start multi-device Tailnet Mesh Hub | `node bin/cli.mjs hub --json` |
+| Hybrid mode (Tailscale P2P + Cloudflare) | `node bin/cli.mjs connect --hybrid --json` |
+| Connect in read-only jailed mode | `node bin/cli.mjs connect --readonly --allow-dir <dir> --json` |
 
 Supported `<client>` targets for `setup-client`: `claude-code`, `claude-desktop`, `cursor`, `vscode`, `codex`, `gemini`, `windsurf`, `all`.
 

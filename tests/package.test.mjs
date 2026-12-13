@@ -12,7 +12,7 @@ test("package entrypoints and canonical remote URL",()=>{
  assert.equal(pkg.private,undefined);
  assert.match(pkg.name,/^@juexibobi\/private-desktop-mcp$/);
  const cli=fs.readFileSync("bin/cli.mjs","utf8");
- assert.ok(cli.includes("private-desktop-device-relay.ljx2043979076.workers.dev"));
+ assert.ok(!cli.includes("private-desktop-device-relay.ljx2043979076.workers.dev"));
  assert.ok(!cli.includes("qqking.top"));
  const result=spawnSync(process.execPath,["bin/cli.mjs","help"],{encoding:"utf8"});
  assert.equal(result.status,0,result.stderr);
@@ -28,7 +28,7 @@ test("package entrypoints and canonical remote URL",()=>{
 test("server description advertises canonical endpoint",()=>{
  const json=JSON.parse(fs.readFileSync("server.json","utf8"));
  assert.equal(json.remotes[0].type,"streamable-http");
- assert.equal(json.remotes[0].url,"https://private-desktop-device-relay.ljx2043979076.workers.dev/mcp");
+ assert.equal(json.remotes[0].url,"https://your-worker.example.invalid/mcp");
 });
 
 test("gateway and CLI imports are declared as direct dependencies and files are packed",()=>{
@@ -111,4 +111,16 @@ test("Claude plugin manifests keep every component path inside the plugin root",
       assert.ok(fs.existsSync(resolved), `${rel} does not exist`);
     }
   }
+});
+
+test("cloud connection fails closed without an explicit relay", () => {
+ const env = {...process.env}; delete env.PCC_RELAY_URL;
+ const result = spawnSync(process.execPath, ["bin/cli.mjs", "connect", "--transport", "cloudflare"], {encoding:"utf8", env, timeout:10000});
+ assert.notEqual(result.status, 0);
+ assert.match(result.stderr, /No relay configured/);
+});
+test("insecure remote relay origin is rejected", () => {
+ const result = spawnSync(process.execPath, ["bin/cli.mjs", "connect", "--relay", "http://example.invalid"], {encoding:"utf8", timeout:10000});
+ assert.notEqual(result.status, 0);
+ assert.match(result.stderr, /Relay must be an HTTPS origin/);
 });
