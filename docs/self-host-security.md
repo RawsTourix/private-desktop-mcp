@@ -11,3 +11,7 @@ Base: b0aece7af6c8d76c2dbe52c7a64d3bbb2ac70e7a. This fork is not yet approved fo
 ## Remaining release blockers
 
 OS-enforced shell isolation, local approval for dangerous calls, Windows DPAPI/ACL protection, audit of every dependency and install hook, independently verified native binaries, minimal network egress, exhaustive read-only/allow-dir and E2EE validation, Windows VM integration, and actual ChatGPT Plus connector integration. Do not interpret directory restrictions as a shell sandbox. Do not deploy to a primary PC before these are resolved.
+
+## Phase II: local policy
+
+Default CLI mode is read-only. Use `--full-access` deliberately, and only in an isolated test environment. When using `--allow-dir`, arbitrary execution and third-party tools are denied rather than advertised as confined. The CLI applies strict read-only tool validation; SDK compatibility mode is not a secure deployment boundary. The loopback gateway rejects empty authentication configuration. OS-level containment and per-operation local approval remain release blockers.

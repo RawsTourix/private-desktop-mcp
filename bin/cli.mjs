@@ -77,7 +77,7 @@ function parseArgs(argv) {
     relayToken: process.env.PCC_RELAY_TOKEN || "", peerToken: process.env.PCC_PEER_TOKEN || "",
     serverName: "", deviceName: os.hostname(), sessionId: process.env.PCC_SESSION_ID || "",
     workspaceDir: process.env.PCC_WORKSPACE_DIR || "", newWorkspace: false, keepCwd: false,
-    readonly: envFlag("PCC_READONLY"), dlp: envFlag("PCC_DLP", true),
+    readonly: true, dlp: true,
     autoOpen: true, json: false, dryRun: false, targetClient: "", clientConfigPath: "",
     serversConfig: process.env.PCC_MCP_CONFIG || "",
     allowDirs: String(process.env.PCC_ALLOW_DIRS || "").split(path.delimiter).map((s) => s.trim()).filter(Boolean),
@@ -93,7 +93,7 @@ function parseArgs(argv) {
     "--with-dc": ["withDesktopCommander", true], "--hub": ["setupHub", true], "--ts-direct": ["tsDirect", true],
     "--expose-tailscale": ["exposeTailscale", true], "--with-local": ["withLocal", true], "--include-self": ["includeSelf", true],
     "--no-discover": ["discoverTailscale", false], "--allow-all-tailnet-peers": ["allowAllTailnetPeers", true],
-    "--readonly": ["readonly", true], "--no-dlp": ["dlp", false], "--no-open": ["autoOpen", false],
+    "--readonly": ["readonly", true], "--full-access": ["readonly", false], "--no-dlp": ["dlp", false], "--no-open": ["autoOpen", false],
     "--e2ee": ["e2ee", true], "--e2ee-required": ["e2eeRequired", true],
     "--new-workspace": ["newWorkspace", true], "--ephemeral": ["newWorkspace", true], "--keep-cwd": ["keepCwd", true],
     "--json": ["json", true], "--dry-run": ["dryRun", true]
@@ -167,7 +167,7 @@ const gatewayLogPath = path.join(configDir, "logs", "gateway.log");
 const localBaseUrl = `http://127.0.0.1:${opts.port}/mcp`;
 const localGatewayToken = crypto.randomBytes(32).toString("hex");
 const policy = createPolicy({
-  readonly: opts.readonly, allowTools: opts.allowTools, denyTools: opts.denyTools,
+  readonly: opts.readonly, strict: true, allowTools: opts.allowTools, denyTools: opts.denyTools,
   allowDirs: opts.allowDirs, protectedDirs: [configDir], protectedFileExceptions: [indexConfigPath], dlp: opts.dlp
 });
 
@@ -1268,7 +1268,7 @@ Key Options:
   --relay <url> | --port <n> | --hub-port <n> | --ts-https-port <n> | --ts-port <n> | --ts-direct
   --peer <[name=]url> | --peer-tag <tag> | --allow-ts-user <login> | --allow-ts-tag <tag>
   --token <secret> | --relay-token <secret> | --peer-token <secret> | --default-device <name> | --no-discover
-  --name <name> | --readonly | --allow-dir <dir> | --allow-tools <csv> | --deny-tools <csv> | --servers <file> | --no-dlp
+  --name <name> | --readonly (default) | --full-access | --allow-dir <dir> | --allow-tools <csv> | --deny-tools <csv> | --servers <file> | --no-dlp
   --no-open | --dry-run | --config <path> | --json | --safe | --debug | --trace
 No default relay. Set PCC_RELAY_URL or --relay; for split hosts set PCC_OWNER_URL.`;
 

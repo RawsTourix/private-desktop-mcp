@@ -124,3 +124,12 @@ test("insecure remote relay origin is rejected", () => {
  assert.notEqual(result.status, 0);
  assert.match(result.stderr, /Relay must be an HTTPS origin/);
 });
+
+test("CLI defaults to read-only and full access requires an explicit flag", () => {
+ const env={...process.env}; delete env.PCC_RELAY_URL;
+ const run=(args)=>spawnSync(process.execPath,["bin/cli.mjs","report",...args],{encoding:"utf8",env,timeout:10000});
+ const safe=run([]), full=run(["--full-access"]);
+ assert.equal(safe.status,0,safe.stderr); assert.equal(full.status,0,full.stderr);
+ assert.equal(JSON.parse(safe.stdout).policy.readonly,true);
+ assert.equal(JSON.parse(full.stdout).policy.readonly,false);
+});

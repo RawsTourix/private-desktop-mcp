@@ -319,7 +319,7 @@ export function createLocalBridge({
     let forwardHeaders = { "content-type": "application/json" };
     let respBody = "";
     try {
-      const opts = { method: method || "POST", headers, signal: controller.signal };
+      const opts = { method: method || "POST", headers, signal: controller.signal, redirect: "error" };
       if (!["DELETE", "GET", "HEAD"].includes(opts.method)) opts.body = bodyStr;
       const r = await fetcher(localBaseUrl, opts);
       respBody = await r.text();

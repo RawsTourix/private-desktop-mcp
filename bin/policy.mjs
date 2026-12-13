@@ -6,8 +6,16 @@ export const READONLY_TOOLS = READONLY_UPSTREAM_TOOLS;
 
 const PATH_ARG_KEYS = [
   "path", "paths", "source", "destination", "cwd", "workingDirectory",
-  "working_directory", "filePath", "file_path", "file_paths", "directory", "dir"
+  "working_directory", "filePath", "file_path", "file_paths", "directory", "dir", "outputPath", "sourcePdfPath"
 ];
+
+// Scope only known filesystem operations. Never treat arbitrary shell, third-party
+// tools, repository hooks, remote forwarding or process/session output as path-confined.
+const SCOPED_TOOLS = new Set([
+  "read_file", "read_multiple_files", "list_directory", "get_file_info",
+  "turbo_read_files", "turbo_search", "turbo_tree",
+  "turbo_write_file", "turbo_edit", "turbo_fs", "turbo_batch", "turbo_read_batch"
+]);
 
 const HIGH_CONFIDENCE_SECRET_PATTERNS = [
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
@@ -90,6 +98,7 @@ export function isProtectedException(candidatePath, policy, platform = process.p
 
 export function createPolicy({
   readonly = false,
+  strict = false,
   allowTools = [],
   denyTools = [],
   allowDirs = [],
@@ -99,6 +108,7 @@ export function createPolicy({
 } = {}) {
   return {
     readonly: Boolean(readonly),
+    strict: Boolean(strict),
     allowTools: new Set(allowTools.map((s) => String(s).trim()).filter(Boolean)),
     denyTools: new Set(denyTools.map((s) => String(s).trim()).filter(Boolean)),
     allowDirs: allowDirs.map((d) => path.resolve(String(d).trim())).filter(Boolean),
@@ -113,8 +123,10 @@ export function createPolicy({
 export function isToolAllowedByName(toolName, policy, annotations = null) {
   if (!toolName) return false;
   if (policy.denyTools.has(toolName)) return false;
+  if (policy.strict && policy.allowDirs.length && !SCOPED_TOOLS.has(toolName)) return false;
   if (policy.allowTools.size > 0 && !policy.allowTools.has(toolName)) return false;
   if (policy.readonly) {
+    if (policy.strict) return READONLY_TOOLS.has(toolName);
     if (READONLY_TOOLS.has(toolName) || policy.learnedReadOnlyTools?.has(toolName)) return true;
     if (annotations && annotations.readOnlyHint === true && annotations.destructiveHint !== true) return true;
     return false;
@@ -123,12 +135,26 @@ export function isToolAllowedByName(toolName, policy, annotations = null) {
 }
 
 export function evaluateToolCall(rpc, policy, { platform = process.platform, _depth = 0 } = {}) {
-  if (!rpc || rpc.method !== "tools/call") return { allowed: true };
+  if (!rpc || rpc.method !== "tools/call") {
+    if (policy.strict && (policy.readonly || policy.allowDirs.length) && !["initialize", "ping", "tools/list", "notifications/initialized", "notifications/cancelled", "resources/list", "prompts/list"].includes(rpc?.method)) {
+      return { allowed: false, reason: "Blocked locally: MCP method not permitted under restricted policy." };
+    }
+    return { allowed: true };
+  }
   const toolName = typeof rpc.params?.name === "string" ? rpc.params.name : "";
   const args = rpc.params?.arguments && typeof rpc.params.arguments === "object" ? rpc.params.arguments : {};
 
   // Only trust annotations learned from upstream tools/list, never caller-supplied params._meta.
   const annotations = policy.toolAnnotations?.get(toolName) || null;
+  if (policy.strict && policy.readonly && !isCallPermittedUnderReadOnlyLock(toolName, args, _depth)) {
+    return { allowed: false, reason: `Blocked locally: "${toolName}" is not permitted in --readonly mode.` };
+  }
+  if (policy.strict && policy.allowDirs.length && !SCOPED_TOOLS.has(toolName)) {
+    return { allowed: false, reason: `Blocked locally: "${toolName}" cannot be confined by --allow-dir. Use an OS-isolated environment for shell or external tools.` };
+  }
+  if (policy.strict && policy.allowDirs.length && toolName === "read_file" && args.isUrl) {
+    return { allowed: false, reason: "Blocked locally: URL reads are not local scoped file reads." };
+  }
   const actionReadOnly = (toolName === "turbo_fs" && String(args.action || "").toLowerCase() === "stat")
     || (toolName === "turbo_job" && ["list", "status", "output"].includes(String(args.action || "list").toLowerCase()));
   const allowedByName = isToolAllowedByName(toolName, policy, annotations)
@@ -170,6 +196,7 @@ export function evaluateToolCall(rpc, policy, { platform = process.platform, _de
 
   // Enforce bridged Tailnet call target tool against local readonly policy
   if (toolName === "turbo_tailnet_call") {
+    if (policy.strict && (policy.readonly || policy.allowDirs.length)) return { allowed: false, reason: "Blocked locally: remote forwarding is disabled under restricted policy." };
     const targetTool = typeof args.tool === "string" ? args.tool : "";
     if (policy.readonly && !READONLY_TOOLS.has(targetTool)) {
       return { allowed: false, reason: `Blocked locally: bridged call "${targetTool}" is not permitted in --readonly mode.` };
@@ -182,7 +209,7 @@ export function evaluateToolCall(rpc, policy, { platform = process.platform, _de
   // except explicitly whitelisted non-secret user config files (e.g. index.json).
   for (const dir of policy.protectedDirs) {
     for (const entry of candidatePaths) {
-      if (isPathInside(entry.value, dir, platform) && !isProtectedException(entry.value, policy, platform)) {
+      if ((isPathInside(entry.value, dir, platform) || (policy.strict && isPathInside(dir, entry.value, platform))) && !isProtectedException(entry.value, policy, platform)) {
         return { allowed: false, reason: `Blocked locally: access to protected connector directory via "${entry.key}" is forbidden.` };
       }
     }

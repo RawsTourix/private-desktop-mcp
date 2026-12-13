@@ -486,7 +486,7 @@ test("Ceiling 3: Zero-Knowledge E2EE (X25519+HKDF+AES-256-GCM) blind-relays ciph
     assert.equal(plainRes.status, 426);
 
     // /relay/status advertises v1.1.0 protocol 4 and all three ceilings
-    const statusRes = await worker.fetch(new Request(`${base}/relay/status`), { HUB: { getByName: () => hub } });
+    const statusRes = await worker.fetch(new Request(`${base}/relay/status`), { SHARED_HOSTS: new URL(base).hostname, HUB: { getByName: () => hub } });
     const statusJson = await statusRes.json();
     assert.equal(statusJson.version, "1.4.0");
     assert.equal(statusJson.protocol, 4);

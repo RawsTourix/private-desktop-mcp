@@ -22,3 +22,7 @@ Never commit `device.json`, `hub-state.json`, Cloudflare secrets, Tailscale bear
 ## Self-hosted fork
 
 No upstream relay is selected automatically. Cloud connections require an explicit HTTPS origin (HTTP is restricted to loopback). Saved device credentials are bound to that origin; legacy unbound credentials require re-pairing. Configure `PCC_OWNER_URL` for a separate approval origin. The shell still runs with the local OS account's privileges: `--allow-dir` is not a sandbox and DLP cannot guarantee secret containment. Do not expose production machines until dependency and dynamic security checks are complete.
+
+### Restricted execution (phase II)
+
+The CLI defaults to read-only; `--full-access` explicitly enables mutation. Under `--allow-dir`, only known scoped filesystem tools and validated batches are permitted; arbitrary shell, external tools, forwarding, screenshot and process-history access are blocked. Unknown upstream read-only annotations do not grant access in strict read-only mode. The loopback gateway requires a secret. These restrictions are defense in depth, not OS sandboxing; unscoped full access remains powerful.
