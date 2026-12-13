@@ -210,6 +210,11 @@ export function createLocalBridge({
     if (trace) log("warn", "    ↳ Trace args (locally visible): " + safeTraceRequest(call));
 
     try {
+    // Reject unsupported batches before they can bypass per-call policy.
+    if (String(method || "POST").toUpperCase() === "POST" &&
+        (!parsedRpc || Array.isArray(parsedRpc) || typeof parsedRpc !== "object" || typeof parsedRpc.method !== "string")) {
+      return wrapE2ee({ status: 400, headers: { "content-type": "application/json" }, body: '{"error":"Invalid or unsupported JSON-RPC request"}', failed: true, blocked: true, redactedCount: 0, elapsedMs: Date.now() - started });
+    }
     // 1. Enforce local policy before ANY execution (runs identically after E2EE decryption)
     if (parsedRpc) {
       const verdict = evaluateToolCall(parsedRpc, policy);

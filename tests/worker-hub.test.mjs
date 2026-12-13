@@ -133,7 +133,7 @@ function createHubEnv() {
 }
 
 async function pairAndConnect(hub, name, onMessage) {
-  const base = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+  const base = "https://selfhost.example.invalid";
   const startRes = await hub.fetch(
     new Request(`${base}/relay/pair/start`, {
       method: "POST",
@@ -200,7 +200,7 @@ test("DeviceHub registers zero-cost WebSocket hibernation ping/pong auto-respons
 
 test("DeviceHub supports pairing, meta-tools, per-call _device targeting, edge readonly lock, audit log, and revoke-all", async () => {
   const { hub, restore } = createHubEnv();
-  const base = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+  const base = "https://selfhost.example.invalid";
   try {
     // 1. Even with 0 devices online, tools/list returns built-in relay meta-tools
     const emptyList = await hub.fetch(
@@ -283,7 +283,7 @@ test("DeviceHub supports pairing, meta-tools, per-call _device targeting, edge r
     // locally instead of returning 409, so the client can proceed to select a device.
     const { hub: hub2, restore: restore2 } = createHubEnv();
     try {
-      const base2 = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+      const base2 = "https://selfhost.example.invalid";
       await pairAndConnect(hub2, "HomeA");
       await pairAndConnect(hub2, "HomeB");
       const initRes2 = await hub2.fetch(
@@ -402,7 +402,7 @@ test("DeviceHub supports pairing, meta-tools, per-call _device targeting, edge r
 
 test("DeviceHub answers initialize locally with no devices online", async () => {
   const { hub, restore } = createHubEnv();
-  const base = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+  const base = "https://selfhost.example.invalid";
   try {
     const res = await hub.fetch(
       new Request(`${base}/mcp`, {
@@ -427,7 +427,7 @@ test("DeviceHub answers initialize locally with no devices online", async () => 
 
 test("DeviceHub accepts notifications/initialized locally with no devices online", async () => {
   const { hub, storage, restore } = createHubEnv();
-  const base = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+  const base = "https://selfhost.example.invalid";
   try {
     const res = await hub.fetch(
       new Request(`${base}/mcp`, {
@@ -449,7 +449,7 @@ test("DeviceHub accepts notifications/initialized locally with no devices online
 
 test("DeviceHub negotiates only supported MCP protocol versions", async () => {
   const { hub, restore } = createHubEnv();
-  const base = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+  const base = "https://selfhost.example.invalid";
   try {
     const res = await hub.fetch(
       new Request(`${base}/mcp`, {
@@ -474,7 +474,7 @@ test("DeviceHub negotiates only supported MCP protocol versions", async () => {
 
 test("DeviceHub forwards DELETE /mcp and sends cancel frame on client AbortSignal", async () => {
   const { hub, restore } = createHubEnv();
-  const base = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+  const base = "https://selfhost.example.invalid";
   try {
     const frames = [];
     await pairAndConnect(hub, "CancelPC", (raw, ws) => {
@@ -512,10 +512,10 @@ test("DeviceHub forwards DELETE /mcp and sends cancel frame on client AbortSigna
 });
 
 test("Worker router enforces Access auth and Origin CSRF checks on /admin POST", async () => {
-  const base = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+  const base = "https://selfhost.example.invalid";
   let hubCalled = false;
   const mockEnv = {
-    ALLOW_UNVERIFIED_ACCESS_HEADER: "true",
+    SHARED_HOSTS: "selfhost.example.invalid",
     HUB: {
       getByName: () => ({
         fetch: async () => {
@@ -528,7 +528,7 @@ test("Worker router enforces Access auth and Origin CSRF checks on /admin POST",
 
   // Missing header rejected
   const unauth = await worker.fetch(new Request(`${base}/mcp`, { method: "POST", body: "{}" }), mockEnv);
-  assert.equal(unauth.status, 403);
+  assert.equal(unauth.status, 503);
   assert.equal(hubCalled, false);
 
   // Cross-origin POST /admin/revoke rejected even with Access header
@@ -542,7 +542,7 @@ test("Worker router enforces Access auth and Origin CSRF checks on /admin POST",
       },
       body: "id=123"
     }),
-    mockEnv
+    mockEnv, { access: { email: "owner@example.invalid" } }
   );
   assert.equal(csrf.status, 403);
   assert.equal(hubCalled, false);
@@ -550,7 +550,7 @@ test("Worker router enforces Access auth and Origin CSRF checks on /admin POST",
 
 test("DeviceHub answers initialize locally with no devices online and negotiates only supported MCP protocol versions", async () => {
   const { hub, storage, restore } = createHubEnv();
-  const base = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+  const base = "https://selfhost.example.invalid";
   try {
     const res1 = await hub.fetch(
       new Request(`${base}/mcp`, {
@@ -604,7 +604,7 @@ test("DeviceHub answers initialize locally with no devices online and negotiates
 
 test("DeviceHub provides agent-native edge initialize, resources, prompts, _device schema injection, relay_set_device_policy, and self-healing tool errors", async () => {
   const { hub, restore } = createHubEnv();
-  const base = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+  const base = "https://selfhost.example.invalid";
   try {
     // 1. Edge initialize succeeds even when 0 devices are online
     const initEmptyRes = await hub.fetch(
@@ -729,7 +729,7 @@ test("DeviceHub provides agent-native edge initialize, resources, prompts, _devi
 
 test("DeviceHub supports relay_batch multi-device parallel fan-out, edge manifest cache, and blocks mutating turbo_batch when read-only locked", async () => {
   const { hub, restore } = createHubEnv();
-  const base = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+  const base = "https://selfhost.example.invalid";
   try {
     let listCallsToA = 0;
     const devA = await pairAndConnect(hub, "WorkPC", (raw, ws) => {
@@ -864,7 +864,7 @@ test("DeviceHub supports relay_batch multi-device parallel fan-out, edge manifes
 
 test("DeviceHub preserves Turn-0 context and edge manifest cache across DO hibernation, resists reconnect close races, and rejects >8MB chunked streams", async () => {
   const { hub, ctx, restore } = createHubEnv();
-  const base = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+  const base = "https://selfhost.example.invalid";
   try {
     let wsReqCount = 0;
     const dev = await pairAndConnect(hub, "HibPC", (raw, ws) => {
@@ -949,4 +949,9 @@ test("DeviceHub preserves Turn-0 context and edge manifest cache across DO hiber
   } finally {
     restore();
   }
+});
+
+test("worker does not route an unconfigured host", async () => {
+  const result = await worker.fetch(new Request("https://selfhost.example.invalid/mcp"), {});
+  assert.equal(result.status, 404);
 });

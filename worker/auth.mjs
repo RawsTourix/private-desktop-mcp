@@ -93,16 +93,5 @@ export async function authenticateOwnerRequest(req, env = {}, ctx = null, opts =
   if (ctx?.access && (ctx.access.email || ctx.access.sub || ctx.access.serviceTokenId)) {
     return { ok: true, verified: true, actor: String(ctx.access.email || ctx.access.serviceTokenId || ctx.access.sub).slice(0, 120), claims: ctx.access };
   }
-  if (String(env.ALLOW_UNVERIFIED_ACCESS_HEADER || "").toLowerCase() === "true") {
-    if (!jwtHeader) return { ok: false, status: 403, error: "Cloudflare Access required" };
-    const parts = jwtHeader.trim().split(".");
-    if (parts.length !== 3 || parts.some((p) => !p)) return { ok: false, status: 403, error: "Malformed Cloudflare Access JWT" };
-    try {
-      const payload = decodeJsonSegment(parts[1]);
-      return { ok: true, verified: false, actor: String(payload.email || payload.common_name || payload.sub || "unverified-access-header").slice(0, 120), warning: "Unverified Access header mode enabled" };
-    } catch {
-      return { ok: false, status: 403, error: "Malformed Cloudflare Access JWT" };
-    }
-  }
-  return { ok: false, status: 503, error: "Access JWT verification not configured. Set CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD (or ALLOW_UNVERIFIED_ACCESS_HEADER=true during migration)." };
+  return { ok: false, status: 503, error: "Access JWT verification not configured. Set CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD." };
 }

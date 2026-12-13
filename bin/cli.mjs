@@ -31,7 +31,7 @@ const PKG_VERSION = (() => {
   catch { return "1.1.0"; }
 })();
 
-const DEFAULT_RELAY = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+const DEFAULT_RELAY = "";
 const HEARTBEAT_INTERVAL_MS = 25000;
 const MAX_GATEWAY_LOG_BYTES = 5 * 1024 * 1024;
 
@@ -42,6 +42,19 @@ const envFlag = (name, def = false) => {
   return def ? !/^(0|false|no)$/i.test(String(v)) : /^(1|true|yes)$/i.test(String(v));
 };
 
+function validateRelayOrigin(value) {
+  const u = new URL(value);
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  if ((u.protocol !== "https:" && !(loopback && u.protocol === "http:")) ||
+      u.username || u.password || u.search || u.hash || u.pathname !== "/") {
+    throw new Error("Relay must be an HTTPS origin (HTTP only on loopback), without credentials, path, query or fragment.");
+  }
+  return u.origin;
+}
+function requireRelay() {
+  if (!opts.relay) throw new Error("No relay configured. Set PCC_RELAY_URL or pass --relay https://your-worker.example.");
+  return opts.relay;
+}
 function parseArgs(argv) {
   const o = {
     command: "", subarg: "",
@@ -129,7 +142,9 @@ function parseArgs(argv) {
       : o.command === "up" ? (o.tailscaleOnly ? "tailscale" : o.cloudOnly ? "cloudflare" : "hybrid")
       : "cloudflare";
   }
-  o.relay = o.relay.replace(/\/+$/, "");
+  o.relay = o.relay.trim().replace(/\/+$/, "");
+  if (o.relay) o.relay = validateRelayOrigin(o.relay);
+  o.relayExplicit = Boolean(o.relay);
   o.fastOnly = !(!o.fastOnly && (o.withDesktopCommander || Boolean(o.serversConfig) || !o.turboEnabled));
   if (o.e2eeRequired) o.e2ee = true;
   o.peerToken = o.peerToken || o.sharedToken;
@@ -363,7 +378,7 @@ async function pushToolManifest(ws, { refreshFromGateway = false } = {}) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   try {
     const tools = await localBridge.getToolManifest({ refreshFromGateway });
-    const context = collectEnrichedContext();
+    const context = { os: process.platform, arch: process.arch };
     if (tools.length > 0 && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({
         kind: "manifest", tools, context, turbo: Boolean(turboEngine),
@@ -375,8 +390,8 @@ async function pushToolManifest(ws, { refreshFromGateway = false } = {}) {
   } catch {}
 }
 
-const saved = () => { try { return JSON.parse(fs.readFileSync(configPath, "utf8")); } catch { return null; } };
-const store = (x) => writeFileAtomic(configPath, JSON.stringify(x, null, 2), { mode: 0o600 });
+const saved = () => { try { const entry = JSON.parse(fs.readFileSync(configPath, "utf8")); return opts.relay && entry.relayOrigin === opts.relay ? entry : null; } catch { return null; } };
+const store = (x) => writeFileAtomic(configPath, JSON.stringify({ ...x, relayOrigin: requireRelay() }, null, 2), { mode: 0o600 });
 const forget = () => { try { fs.unlinkSync(configPath); } catch {} };
 
 function rotateLogIfNeeded(filePath) {
@@ -438,7 +453,7 @@ async function post(route, data) {
   const { dispatcher } = remoteTransport();
   const r = await fetch(opts.relay + route, {
     method: "POST", headers: relayAuthHeaders({ "content-type": "application/json" }),
-    body: JSON.stringify(data), signal: AbortSignal.timeout(12000), ...(dispatcher ? { dispatcher } : {})
+    body: JSON.stringify(data), redirect: "error", signal: AbortSignal.timeout(12000), ...(dispatcher ? { dispatcher } : {})
   });
   const j = await r.json();
   if (!r.ok) throw Error(j.error || "HTTP " + r.status);
@@ -447,6 +462,9 @@ async function post(route, data) {
 
 async function pair() {
   const v = await post("/relay/pair/start", { name: opts.deviceName });
+  const ownerOrigin = process.env.PCC_OWNER_URL ? validateRelayOrigin(process.env.PCC_OWNER_URL) : requireRelay();
+  const approval = new URL(v.approvalUrl);
+  if (approval.origin !== ownerOrigin || approval.pathname !== "/admin/devices" || approval.username || approval.password || approval.search || approval.hash) throw new Error("Unexpected pairing approval URL; verify the configured relay and owner origin.");
   logLine("info", "🔑 New device pairing requested");
   if (opts.json) {
     console.log(JSON.stringify({ event: "pairing_required", deviceName: opts.deviceName, code: v.code, approvalUrl: v.approvalUrl, pairId: v.pairId, expiresIn: v.expiresIn || 3600 }));
@@ -724,6 +742,7 @@ function baseDiagSnapshot() {
 }
 
 async function runDoctor() {
+  if (opts.transport !== "tailscale") requireRelay();
   const tsOnly = opts.transport === "tailscale", base = baseDiagSnapshot();
   let healthy = true, proxyInfo = { mode: "direct", source: "tailscale-bypass" }, transport = {};
   if (!tsOnly) {
@@ -737,7 +756,7 @@ async function runDoctor() {
   let relayStatus = tsOnly ? { ok: true, skipped: true } : { ok: false };
   if (!tsOnly) {
     try {
-      const t0 = Date.now(), res = await fetch(opts.relay + "/relay/status", { headers: relayAuthHeaders(), signal: AbortSignal.timeout(8000), ...transport }), body = await res.json();
+      const t0 = Date.now(), res = await fetch(opts.relay + "/relay/status", { headers: relayAuthHeaders(), redirect: "error", signal: AbortSignal.timeout(8000), ...transport }), body = await res.json();
       relayStatus = { ok: res.ok && Boolean(body?.ok), httpStatus: res.status, latencyMs: Date.now() - t0, workerVersion: body?.version || "unknown", protocol: body?.protocol || 1, features: Array.isArray(body?.features) ? body.features : [] };
       if (!relayStatus.ok) healthy = false;
     } catch (e) { relayStatus = { ok: false, error: sanitizeText(e.message, 140) }; healthy = false; }
@@ -764,7 +783,7 @@ async function runDoctor() {
 }
 
 function runReport() {
-  const p = resolveProxyForUrl(opts.relay), { creds: _, deviceId: __, ...base } = baseDiagSnapshot();
+  const p = opts.relay ? resolveProxyForUrl(opts.relay) : { mode: "unconfigured", source: "none" }, { creds: _, deviceId: __, ...base } = baseDiagSnapshot();
   let recentGatewayLogTail = [];
   try { recentGatewayLogTail = fs.readFileSync(gatewayLogPath, "utf8").split(/\r?\n/).slice(-20).filter(Boolean).map((l) => sanitizeText(l, 240)); } catch {}
   console.log(JSON.stringify({
@@ -885,7 +904,7 @@ function resolveSetupEndpoint() {
     if (!base) throw new Error("Unable to determine Tailscale URL.");
     return { url: base, mode: opts.setupHub ? "tailscale-hub" : "tailscale-node" };
   }
-  return { url: opts.relay, mode: "cloudflare" };
+  return { url: requireRelay(), mode: "cloudflare" };
 }
 
 function runSetupClient() {
@@ -986,6 +1005,7 @@ async function startMeshHub({ exposeTailscale = false, includeLocal = false } = 
 
 async function runNodeDaemon({ mode, autoTailscale = false }) {
   const isCloud = mode === "cloud" || mode === "hybrid";
+  if (isCloud) requireRelay();
   const isTs = mode === "tailscale" || mode === "hybrid";
   const title = opts.command === "up" ? "UNIFIED UP" : mode === "tailscale" ? "TAILSCALE NODE" : mode === "hybrid" ? "HYBRID" : "REMOTE";
   logLine("info", `╔══════════════ PCC ${title} v${PKG_VERSION} ══════════════╗`);
@@ -1090,6 +1110,7 @@ async function runKeygen() {
 }
 
 async function runE2eeProxy() {
+  requireRelay();
   if (!Number.isInteger(opts.e2eePort) || opts.e2eePort < 1024 || opts.e2eePort > 65535) {
     throw new Error("Invalid --e2ee-port: " + opts.e2eePort);
   }
@@ -1100,7 +1121,8 @@ async function runE2eeProxy() {
     if (isValidPublicKey(opts.e2eePubKey)) return opts.e2eePubKey;
     if (!force && cachedPubKey && Date.now() - pubKeyFetchedAt < 60000) return cachedPubKey;
     const { dispatcher } = remoteTransport();
-    const res = await fetch(opts.relay + "/mcp", {
+    const res = await fetch(requireRelay() + "/mcp", {
+      redirect: "error",
       method: "POST",
       headers: relayAuthHeaders({ "content-type": "application/json", accept: "application/json" }),
       body: JSON.stringify({ jsonrpc: "2.0", id: "e2ee-discover", method: "tools/call", params: { name: "relay_list_devices", arguments: {} } }),
@@ -1141,7 +1163,8 @@ async function runE2eeProxy() {
         ...(opts.targetDevice ? { "x-target-device": opts.targetDevice } : {})
       });
       for (const k of ["mcp-session-id", "mcp-protocol-version"]) { if (req.headers[k]) fwdHeaders[k] = String(req.headers[k]); }
-      const upstream = await fetch(opts.relay + "/mcp", {
+      const upstream = await fetch(requireRelay() + "/mcp", {
+      redirect: "error",
         method: req.method, headers: fwdHeaders, ...(encryptedBody ? { body: encryptedBody } : {}),
         signal: AbortSignal.timeout(75000), ...(dispatcher ? { dispatcher } : {})
       });
@@ -1247,7 +1270,7 @@ Key Options:
   --token <secret> | --relay-token <secret> | --peer-token <secret> | --default-device <name> | --no-discover
   --name <name> | --readonly | --allow-dir <dir> | --allow-tools <csv> | --deny-tools <csv> | --servers <file> | --no-dlp
   --no-open | --dry-run | --config <path> | --json | --safe | --debug | --trace
-Default relay: ${DEFAULT_RELAY} | Approval: ${opts.relay}/admin/devices`;
+No default relay. Set PCC_RELAY_URL or --relay; for split hosts set PCC_OWNER_URL.`;
 
 async function runWorkspaces() {
   const action = String(opts.subarg || "list").toLowerCase();
