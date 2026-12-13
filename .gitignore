@@ -6,6 +6,11 @@ dist/
 !.env.example
 **/device.json
 **/e2ee-key.json
+**/hub-state.json
+**/tailscale-node.lock
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
 native/pcc-native/target/
 .wrangler/
 *token*

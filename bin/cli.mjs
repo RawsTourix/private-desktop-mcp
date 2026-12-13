@@ -20,6 +20,8 @@ import { createPolicy } from "./policy.mjs";
 import { createWorkspaceIndex, findNativeBinary, defaultNativeInstallPath, resetNativeBinaryCache, hasCargo, loadIndexConfig } from "./workspace-index.mjs";
 import { createTurboEngine, collectMachineContext, hasRipgrep } from "./turbo-engine.mjs";
 import { createLocalBridge } from "./local-bridge.mjs";
+import { readSecretFile, writeSecretFile } from "./secret-store.mjs";
+import { createConsoleApprover } from "./local-approval.mjs";
 import { SUPPORTED_CLIENTS, configureMcpClient } from "./client-setup.mjs";
 import { DEFAULT_TAILSCALE_HTTPS_PORT, DEFAULT_TAILSCALE_DIRECT_PORT, getTailscaleStatus, buildTailscaleNodeUrls } from "./tailscale.mjs";
 import { startTailscaleNodeServer, readIncomingBody, sendJson } from "./tailscale-node.mjs";
@@ -31,7 +33,7 @@ const PKG_VERSION = (() => {
   catch { return "1.1.0"; }
 })();
 
-const DEFAULT_RELAY = "https://private-desktop-device-relay.ljx2043979076.workers.dev";
+const DEFAULT_RELAY = "";
 const HEARTBEAT_INTERVAL_MS = 25000;
 const MAX_GATEWAY_LOG_BYTES = 5 * 1024 * 1024;
 
@@ -42,6 +44,19 @@ const envFlag = (name, def = false) => {
   return def ? !/^(0|false|no)$/i.test(String(v)) : /^(1|true|yes)$/i.test(String(v));
 };
 
+function validateRelayOrigin(value) {
+  const u = new URL(value);
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  if ((u.protocol !== "https:" && !(loopback && u.protocol === "http:")) ||
+      u.username || u.password || u.search || u.hash || u.pathname !== "/") {
+    throw new Error("Relay must be an HTTPS origin (HTTP only on loopback), without credentials, path, query or fragment.");
+  }
+  return u.origin;
+}
+function requireRelay() {
+  if (!opts.relay) throw new Error("No relay configured. Set PCC_RELAY_URL or pass --relay https://your-worker.example.");
+  return opts.relay;
+}
 function parseArgs(argv) {
   const o = {
     command: "", subarg: "",
@@ -64,7 +79,7 @@ function parseArgs(argv) {
     relayToken: process.env.PCC_RELAY_TOKEN || "", peerToken: process.env.PCC_PEER_TOKEN || "",
     serverName: "", deviceName: os.hostname(), sessionId: process.env.PCC_SESSION_ID || "",
     workspaceDir: process.env.PCC_WORKSPACE_DIR || "", newWorkspace: false, keepCwd: false,
-    readonly: envFlag("PCC_READONLY"), dlp: envFlag("PCC_DLP", true),
+    readonly: true, dlp: true,
     autoOpen: true, json: false, dryRun: false, targetClient: "", clientConfigPath: "",
     serversConfig: process.env.PCC_MCP_CONFIG || "",
     allowDirs: String(process.env.PCC_ALLOW_DIRS || "").split(path.delimiter).map((s) => s.trim()).filter(Boolean),
@@ -80,7 +95,7 @@ function parseArgs(argv) {
     "--with-dc": ["withDesktopCommander", true], "--hub": ["setupHub", true], "--ts-direct": ["tsDirect", true],
     "--expose-tailscale": ["exposeTailscale", true], "--with-local": ["withLocal", true], "--include-self": ["includeSelf", true],
     "--no-discover": ["discoverTailscale", false], "--allow-all-tailnet-peers": ["allowAllTailnetPeers", true],
-    "--readonly": ["readonly", true], "--no-dlp": ["dlp", false], "--no-open": ["autoOpen", false],
+    "--readonly": ["readonly", true], "--full-access": ["readonly", false], "--no-dlp": ["dlp", false], "--no-open": ["autoOpen", false],
     "--e2ee": ["e2ee", true], "--e2ee-required": ["e2eeRequired", true],
     "--new-workspace": ["newWorkspace", true], "--ephemeral": ["newWorkspace", true], "--keep-cwd": ["keepCwd", true],
     "--json": ["json", true], "--dry-run": ["dryRun", true]
@@ -129,7 +144,9 @@ function parseArgs(argv) {
       : o.command === "up" ? (o.tailscaleOnly ? "tailscale" : o.cloudOnly ? "cloudflare" : "hybrid")
       : "cloudflare";
   }
-  o.relay = o.relay.replace(/\/+$/, "");
+  o.relay = o.relay.trim().replace(/\/+$/, "");
+  if (o.relay) o.relay = validateRelayOrigin(o.relay);
+  o.relayExplicit = Boolean(o.relay);
   o.fastOnly = !(!o.fastOnly && (o.withDesktopCommander || Boolean(o.serversConfig) || !o.turboEnabled));
   if (o.e2eeRequired) o.e2ee = true;
   o.peerToken = o.peerToken || o.sharedToken;
@@ -152,7 +169,7 @@ const gatewayLogPath = path.join(configDir, "logs", "gateway.log");
 const localBaseUrl = `http://127.0.0.1:${opts.port}/mcp`;
 const localGatewayToken = crypto.randomBytes(32).toString("hex");
 const policy = createPolicy({
-  readonly: opts.readonly, allowTools: opts.allowTools, denyTools: opts.denyTools,
+  readonly: opts.readonly, strict: true, allowTools: opts.allowTools, denyTools: opts.denyTools,
   allowDirs: opts.allowDirs, protectedDirs: [configDir], protectedFileExceptions: [indexConfigPath], dlp: opts.dlp
 });
 
@@ -210,15 +227,16 @@ const hubBaseOptions = () => ({
 
 const readSavedE2eeKey = () => {
   try {
-    const k = JSON.parse(fs.readFileSync(e2eeKeyPath, "utf8"));
+    const k = readSecretFile(e2eeKeyPath);
     return isValidPublicKey(k?.publicKey) && typeof k?.privateKeyPkcs8 === "string" ? k : null;
   } catch { return null; }
 };
 async function loadOrCreateE2eeKeyPair() {
   const existing = readSavedE2eeKey();
   if (existing) return existing;
+  if (fs.existsSync(e2eeKeyPath)) throw Error("Existing E2EE key cannot be read safely. Rotate it locally before continuing.");
   const created = await generateE2eeKeyPair();
-  writeFileAtomic(e2eeKeyPath, JSON.stringify(created, null, 2), { mode: 0o600 });
+  writeSecretFile(e2eeKeyPath, created);
   return created;
 }
 
@@ -347,7 +365,7 @@ localBridge = createLocalBridge({
   localBaseUrl, localGatewayToken, policy, isGatewayHealthy: () => gatewayHealthy, turboEngine, version: PKG_VERSION,
   e2eeKeyPair, e2eeRequired: opts.e2eeRequired,
   getExtraSecrets: () => [activeCreds?.token || "", opts.sharedToken || "", opts.relayToken || "", opts.peerToken || "", e2eeKeyPair?.privateKeyPkcs8 || ""],
-  debug, trace, inflightControllers,
+  debug, trace, inflightControllers, approveLocal: createConsoleApprover(),
   onStats: ({ failed }) => { sessionCalls++; if (failed) sessionFails++; }
 });
 
@@ -363,7 +381,7 @@ async function pushToolManifest(ws, { refreshFromGateway = false } = {}) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   try {
     const tools = await localBridge.getToolManifest({ refreshFromGateway });
-    const context = collectEnrichedContext();
+    const context = { os: process.platform, arch: process.arch };
     if (tools.length > 0 && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({
         kind: "manifest", tools, context, turbo: Boolean(turboEngine),
@@ -375,8 +393,8 @@ async function pushToolManifest(ws, { refreshFromGateway = false } = {}) {
   } catch {}
 }
 
-const saved = () => { try { return JSON.parse(fs.readFileSync(configPath, "utf8")); } catch { return null; } };
-const store = (x) => writeFileAtomic(configPath, JSON.stringify(x, null, 2), { mode: 0o600 });
+const saved = () => { try { const entry = readSecretFile(configPath); return opts.relay && entry.relayOrigin === opts.relay ? entry : null; } catch { return null; } };
+const store = (x) => writeSecretFile(configPath, { ...x, relayOrigin: requireRelay() });
 const forget = () => { try { fs.unlinkSync(configPath); } catch {} };
 
 function rotateLogIfNeeded(filePath) {
@@ -438,7 +456,7 @@ async function post(route, data) {
   const { dispatcher } = remoteTransport();
   const r = await fetch(opts.relay + route, {
     method: "POST", headers: relayAuthHeaders({ "content-type": "application/json" }),
-    body: JSON.stringify(data), signal: AbortSignal.timeout(12000), ...(dispatcher ? { dispatcher } : {})
+    body: JSON.stringify(data), redirect: "error", signal: AbortSignal.timeout(12000), ...(dispatcher ? { dispatcher } : {})
   });
   const j = await r.json();
   if (!r.ok) throw Error(j.error || "HTTP " + r.status);
@@ -447,6 +465,9 @@ async function post(route, data) {
 
 async function pair() {
   const v = await post("/relay/pair/start", { name: opts.deviceName });
+  const ownerOrigin = process.env.PCC_OWNER_URL ? validateRelayOrigin(process.env.PCC_OWNER_URL) : requireRelay();
+  const approval = new URL(v.approvalUrl);
+  if (approval.origin !== ownerOrigin || approval.pathname !== "/admin/devices" || approval.username || approval.password || approval.search || approval.hash) throw new Error("Unexpected pairing approval URL; verify the configured relay and owner origin.");
   logLine("info", "🔑 New device pairing requested");
   if (opts.json) {
     console.log(JSON.stringify({ event: "pairing_required", deviceName: opts.deviceName, code: v.code, approvalUrl: v.approvalUrl, pairId: v.pairId, expiresIn: v.expiresIn || 3600 }));
@@ -707,7 +728,7 @@ function baseDiagSnapshot() {
   const nativeBinPath = findNativeBinary();
   const cargoAvailable = hasCargo();
   const nativeHint = !nativeBinPath && cargoAvailable
-    ? "Cargo detected; run `npx --yes @juexibobi/private-desktop-mcp@latest build-native` (or `pcc build-native`) to compile the ~1ms Rust accelerator."
+    ? "Cargo detected; run `node bin/cli.mjs build-native` (or `pcc build-native`) to compile the ~1ms Rust accelerator."
     : null;
   return {
     creds,
@@ -724,6 +745,7 @@ function baseDiagSnapshot() {
 }
 
 async function runDoctor() {
+  if (opts.transport !== "tailscale") requireRelay();
   const tsOnly = opts.transport === "tailscale", base = baseDiagSnapshot();
   let healthy = true, proxyInfo = { mode: "direct", source: "tailscale-bypass" }, transport = {};
   if (!tsOnly) {
@@ -737,7 +759,7 @@ async function runDoctor() {
   let relayStatus = tsOnly ? { ok: true, skipped: true } : { ok: false };
   if (!tsOnly) {
     try {
-      const t0 = Date.now(), res = await fetch(opts.relay + "/relay/status", { headers: relayAuthHeaders(), signal: AbortSignal.timeout(8000), ...transport }), body = await res.json();
+      const t0 = Date.now(), res = await fetch(opts.relay + "/relay/status", { headers: relayAuthHeaders(), redirect: "error", signal: AbortSignal.timeout(8000), ...transport }), body = await res.json();
       relayStatus = { ok: res.ok && Boolean(body?.ok), httpStatus: res.status, latencyMs: Date.now() - t0, workerVersion: body?.version || "unknown", protocol: body?.protocol || 1, features: Array.isArray(body?.features) ? body.features : [] };
       if (!relayStatus.ok) healthy = false;
     } catch (e) { relayStatus = { ok: false, error: sanitizeText(e.message, 140) }; healthy = false; }
@@ -764,7 +786,7 @@ async function runDoctor() {
 }
 
 function runReport() {
-  const p = resolveProxyForUrl(opts.relay), { creds: _, deviceId: __, ...base } = baseDiagSnapshot();
+  const p = opts.relay ? resolveProxyForUrl(opts.relay) : { mode: "unconfigured", source: "none" }, { creds: _, deviceId: __, ...base } = baseDiagSnapshot();
   let recentGatewayLogTail = [];
   try { recentGatewayLogTail = fs.readFileSync(gatewayLogPath, "utf8").split(/\r?\n/).slice(-20).filter(Boolean).map((l) => sanitizeText(l, 240)); } catch {}
   console.log(JSON.stringify({
@@ -885,7 +907,7 @@ function resolveSetupEndpoint() {
     if (!base) throw new Error("Unable to determine Tailscale URL.");
     return { url: base, mode: opts.setupHub ? "tailscale-hub" : "tailscale-node" };
   }
-  return { url: opts.relay, mode: "cloudflare" };
+  return { url: requireRelay(), mode: "cloudflare" };
 }
 
 function runSetupClient() {
@@ -986,6 +1008,7 @@ async function startMeshHub({ exposeTailscale = false, includeLocal = false } = 
 
 async function runNodeDaemon({ mode, autoTailscale = false }) {
   const isCloud = mode === "cloud" || mode === "hybrid";
+  if (isCloud) requireRelay();
   const isTs = mode === "tailscale" || mode === "hybrid";
   const title = opts.command === "up" ? "UNIFIED UP" : mode === "tailscale" ? "TAILSCALE NODE" : mode === "hybrid" ? "HYBRID" : "REMOTE";
   logLine("info", `╔══════════════ PCC ${title} v${PKG_VERSION} ══════════════╗`);
@@ -1085,11 +1108,12 @@ async function runKeygen() {
   if (opts.json) {
     console.log(JSON.stringify({ ok: true, version: E2EE_VERSION, publicKey: kp.publicKey, keyPath: e2eeKeyPath, createdAt: kp.createdAt }, null, 2));
   } else {
-    console.log(`E2EE X25519 Keypair Ready (${e2eeKeyPath}, mode 0600)\nPublic Key: ${kp.publicKey}\nStart desktop node with: pcc up --e2ee  (or --e2ee-required)`);
+    console.log(`E2EE X25519 Keypair Ready (${e2eeKeyPath}, protected local secret storage)\nPublic Key: ${kp.publicKey}\nStart desktop node with: pcc up --e2ee  (or --e2ee-required)`);
   }
 }
 
 async function runE2eeProxy() {
+  requireRelay();
   if (!Number.isInteger(opts.e2eePort) || opts.e2eePort < 1024 || opts.e2eePort > 65535) {
     throw new Error("Invalid --e2ee-port: " + opts.e2eePort);
   }
@@ -1100,7 +1124,8 @@ async function runE2eeProxy() {
     if (isValidPublicKey(opts.e2eePubKey)) return opts.e2eePubKey;
     if (!force && cachedPubKey && Date.now() - pubKeyFetchedAt < 60000) return cachedPubKey;
     const { dispatcher } = remoteTransport();
-    const res = await fetch(opts.relay + "/mcp", {
+    const res = await fetch(requireRelay() + "/mcp", {
+      redirect: "error",
       method: "POST",
       headers: relayAuthHeaders({ "content-type": "application/json", accept: "application/json" }),
       body: JSON.stringify({ jsonrpc: "2.0", id: "e2ee-discover", method: "tools/call", params: { name: "relay_list_devices", arguments: {} } }),
@@ -1141,7 +1166,8 @@ async function runE2eeProxy() {
         ...(opts.targetDevice ? { "x-target-device": opts.targetDevice } : {})
       });
       for (const k of ["mcp-session-id", "mcp-protocol-version"]) { if (req.headers[k]) fwdHeaders[k] = String(req.headers[k]); }
-      const upstream = await fetch(opts.relay + "/mcp", {
+      const upstream = await fetch(requireRelay() + "/mcp", {
+      redirect: "error",
         method: req.method, headers: fwdHeaders, ...(encryptedBody ? { body: encryptedBody } : {}),
         signal: AbortSignal.timeout(75000), ...(dispatcher ? { dispatcher } : {})
       });
@@ -1194,7 +1220,7 @@ async function runBuildNative() {
   const destPath = defaultNativeInstallPath();
   try {
     if (!opts.json) logLine("info", "🦀 Compiling zero-dependency Rust accelerator (pcc-native)...");
-    const res = spawnSync("cargo", ["build", "--release", "--manifest-path", manifestPath, "--target-dir", tmpTargetDir], {
+    const res = spawnSync("cargo", ["build", "--locked", "--offline", "--release", "--manifest-path", manifestPath, "--target-dir", tmpTargetDir], {
       encoding: "utf8",
       timeout: 180000,
       windowsHide: true
@@ -1211,9 +1237,10 @@ async function runBuildNative() {
     resetNativeBinaryCache();
     const ver = spawnSync(destPath, ["version"], { encoding: "utf8", timeout: 2000, windowsHide: true });
     const elapsedMs = Date.now() - t0;
-    const out = { ok: true, binaryPath: destPath, version: String(ver.stdout || "").trim(), elapsedMs };
+    const sha256 = crypto.createHash("sha256").update(await fsp.readFile(destPath)).digest("hex");
+    const out = { ok: true, binaryPath: destPath, sha256, version: String(ver.stdout || "").trim(), elapsedMs };
     if (opts.json) console.log(JSON.stringify(out, null, 2));
-    else console.log(`✅ Built and installed native Rust accelerator in ${formatElapsed(elapsedMs)} → ${destPath}\n   All future \`pcc\` and \`npx\` sessions will automatically use rust-native (<1ms indexing).`);
+    else console.log(`✅ Built and installed native Rust accelerator in ${formatElapsed(elapsedMs)} → ${destPath}\n   Native acceleration remains disabled until PCC_NATIVE_BIN and PCC_NATIVE_SHA256 are explicitly set (SHA256: ${sha256}).`);
   } catch (err) {
     if (opts.json) console.log(JSON.stringify({ ok: false, error: err?.message || String(err) }, null, 2));
     else console.error("❌ Native build failed: " + (err?.message || err));
@@ -1224,7 +1251,7 @@ async function runBuildNative() {
 }
 
 const HELP_TEXT = `Private Desktop MCP v${PKG_VERSION} (bin: pcc | private-desktop-mcp)
-Fastest start: run \`pcc\` (or \`npx @juexibobi/private-desktop-mcp\`) inside any folder!
+Fastest start: run \`pcc\` (or \`node bin/cli.mjs\`) inside any folder!
 Subcommands:
   up (default)                 ALL-IN-ONE daemon: Native Turbo Engine (<30ms) + Cloudflare Cloud (Gemini Web) + auto-Tailscale P2P
   connect                      Pair & connect to Cloudflare relay (or --tailscale / --hybrid)
@@ -1245,9 +1272,9 @@ Key Options:
   --relay <url> | --port <n> | --hub-port <n> | --ts-https-port <n> | --ts-port <n> | --ts-direct
   --peer <[name=]url> | --peer-tag <tag> | --allow-ts-user <login> | --allow-ts-tag <tag>
   --token <secret> | --relay-token <secret> | --peer-token <secret> | --default-device <name> | --no-discover
-  --name <name> | --readonly | --allow-dir <dir> | --allow-tools <csv> | --deny-tools <csv> | --servers <file> | --no-dlp
+  --name <name> | --readonly (default) | --full-access | --allow-dir <dir> | --allow-tools <csv> | --deny-tools <csv> | --servers <file> | --no-dlp
   --no-open | --dry-run | --config <path> | --json | --safe | --debug | --trace
-Default relay: ${DEFAULT_RELAY} | Approval: ${opts.relay}/admin/devices`;
+No default relay. Set PCC_RELAY_URL or --relay; for split hosts set PCC_OWNER_URL.`;
 
 async function runWorkspaces() {
   const action = String(opts.subarg || "list").toLowerCase();

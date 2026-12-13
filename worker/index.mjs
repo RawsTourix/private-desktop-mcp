@@ -8,9 +8,9 @@ import {
 export const WORKER_VERSION = "1.4.0";
 export { SUPPORTED_PROTOCOL_VERSIONS, RELAY_META_TOOLS, RELAY_RESOURCES, RELAY_PROMPTS };
 
-const DEFAULT_SHARED_HOSTS = ["private-desktop-device-relay.ljx2043979076.workers.dev"];
-const DEFAULT_OWNER_HOSTS = ["mcp.qqking.top"];
-const DEFAULT_RELAY_HOSTS = ["relay.qqking.top"];
+const DEFAULT_SHARED_HOSTS = [];
+const DEFAULT_OWNER_HOSTS = [];
+const DEFAULT_RELAY_HOSTS = [];
 const OWNER_PATHS = new Set(["/mcp", "/admin/devices", "/admin/approve", "/admin/select", "/admin/revoke", "/admin/revoke-all", "/admin/rename", "/admin/readonly"]);
 const RELAY_PATHS = new Set(["/relay/status", "/relay/pair/start", "/relay/pair/poll", "/relay/ws", "/relay/diagnostic"]);
 const MAX_MCP_BYTES = 8 * 1024 * 1024; // 8 MiB streaming-guarded (chunked over WS in 256 KiB frames)
@@ -310,7 +310,7 @@ export class DeviceHub {
   approvalBaseUrl(req) {
     if (this.env?.PUBLIC_BASE_URL) return String(this.env.PUBLIC_BASE_URL).replace(/\/+$/, "");
     const u = new URL(req.url);
-    return u.hostname.toLowerCase() === "relay.qqking.top" ? "https://mcp.qqking.top" : u.origin;
+    return u.origin;
   }
 
   async pairStart(req) {

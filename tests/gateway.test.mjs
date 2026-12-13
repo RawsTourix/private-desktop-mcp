@@ -113,3 +113,9 @@ test("loadExtraServersConfig parses mcpServers JSON safely", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("local gateway denies requests without a configured secret", async () => {
+ const guard = createLocalAuthGuard({port: 8717});
+ const verdict = await guard({headers:{host:"127.0.0.1:8717"}});
+ assert.equal(verdict.authenticated,false);
+});

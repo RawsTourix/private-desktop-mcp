@@ -24,6 +24,7 @@ export function createLocalAuthGuard({ port, localToken = "" }) {
   return async (req) => {
     if (!isAllowedLocalHost(req.headers?.host, port)) throw new Response("Forbidden: invalid Host header", { status: 403 });
     if (req.headers?.origin) throw new Response("Forbidden: browser Origin not allowed on local gateway", { status: 403 });
+    if (!localToken) return { authenticated: false, error: "Unauthorized: local gateway token required" };
     if (localToken) {
       const auth = String(req.headers?.authorization || "");
       if (!auth.startsWith("Bearer ") || !constantTimeTokenEqual(auth.slice(7), localToken)) {
@@ -92,6 +93,7 @@ async function main() {
   const port = Number(process.env.MCP_PORT || 8717);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid MCP_PORT");
   const localToken = String(process.env.MCP_LOCAL_TOKEN || "");
+  if (!localToken) throw Error("MCP_LOCAL_TOKEN required");
 
   const pkgFile = createRequire(import.meta.url).resolve("@wonderwhy-er/desktop-commander/package.json");
   const primary = new Client({ name: "private-mcp-gateway", version: "1.4.0" }, { capabilities: {} });

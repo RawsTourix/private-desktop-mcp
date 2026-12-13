@@ -1,5 +1,7 @@
 # Private Desktop MCP
 
+> **Self-hosted fork:** use the audited local checkout, not the upstream npm package. Set `PCC_RELAY_URL` to your own HTTPS Worker before any cloud operation; `.invalid` addresses are placeholders. Start in a disposable VM with read-only access. The directory policy is not an OS sandbox.
+
 Self-hosted, **Agent-Native** multi-device [Model Context Protocol](https://modelcontextprotocol.io/) bridge for Desktop Commander (and optional additional local MCP servers) supporting **Cloudflare Workers**, **Tailscale P2P / Tailnet Mesh Hub (zero cloud)**, and **Hybrid dual-transport**.
 
 **Transports:**
@@ -14,7 +16,7 @@ Paste the block below into Claude Code, Codex, Cursor, VS Code Copilot, Gemini C
 ```text
 Install and configure Private Desktop MCP for me using the official instructions at:
 https://github.com/KFCheems/private-desktop-mcp/blob/main/docs/agent-install.md
-Before changing anything, identify my OS and AI client, run `npx --yes @juexibobi/private-desktop-mcp@latest doctor --json`, preview client config changes with `setup-client <client> --dry-run --json`, and wait for my confirmation.
+Before changing anything, identify my OS and AI client, run `node bin/cli.mjs doctor --json`, preview client config changes with `setup-client <client> --dry-run --json`, and wait for my confirmation.
 ```
 
 Or install directly via native agent plugin / extension marketplaces:
@@ -40,7 +42,7 @@ npx --yes skills add KFCheems/private-desktop-mcp
 ## Public npm release (Device Connector)
 
 ```powershell
-npx.cmd --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp connect
+node bin/cli.mjs connect
 ```
 
 Each release gets its own immutable npm version. **Do not overwrite a fixed `.tgz` at a stable URL**: npm caching might start an old version.
@@ -54,7 +56,7 @@ Run Google's web-only Gemini models directly against your local Windows / macOS 
    npm i -g @juexibobi/private-desktop-mcp
    ```
 2. **Bind in Gemini Web** ("连接到 MCP 服务器"):
-   - **MCP 服务器网址**: `https://private-desktop-device-relay.ljx2043979076.workers.dev/mcp`
+   - **MCP 服务器网址**: `https://your-worker.example.invalid/mcp`
    - **OAuth 客户端 ID / 密钥**: **Leave blank** (Cloudflare Access MCP OAuth dynamic registration handles sign-in automatically).
 3. **Run `pcc` inside any project folder** (or `npx @juexibobi/private-desktop-mcp`):
    ```bash
@@ -201,7 +203,7 @@ If your machines are on the same [Tailscale](https://tailscale.com/) tailnet, yo
 
 1. **On each desktop you want to control**, run:
    ```bash
-   npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp serve
+   node bin/cli.mjs serve
    ```
    - Automatically uses foreground `tailscale serve --https=8443` (valid Let's Encrypt cert at `https://<node>.<tailnet>.ts.net:8443/mcp`, torn down cleanly on Ctrl+C) or falls back to direct Tailnet IP (`--ts-direct`, `http://100.x.y.z:8718/mcp`).
    - Enforces fail-closed Tailscale user identity (`Tailscale-User-Login` + `tailscale whois` — defaults strictly to your own Tailscale login so other users on a shared tailnet are rejected), plus the exact same `--readonly`, `--allow-dir`, self-credential guard, and outbound DLP as Cloudflare mode.
@@ -209,19 +211,19 @@ If your machines are on the same [Tailscale](https://tailscale.com/) tailnet, yo
 
 2. **On the machine running your AI client (or a homelab/NAS)**, start the **Tailnet Mesh Hub**:
    ```bash
-   npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp hub
+   node bin/cli.mjs hub
    ```
    - Automatically discovers all online same-user Tailscale peers running `private-desktop-mcp serve` (plus optional `--peer-tag tag:mcp-desktop`, static `--peer`, `--with-local`, and paired WebSocket relays).
    - Exposes ONE unified Streamable HTTP MCP server (`http://127.0.0.1:8720/mcp`, or `https://<hub>.<tailnet>.ts.net:8443/mcp` with `--expose-tailscale`) with full `relay_list_devices`, `relay_select_device`, `relay_ping_device`, `relay_set_device_policy`, `_device` per-call routing (with isolated per-device upstream MCP sessions), `relay://*` resources, and audit logs.
    - Configure your AI client in one command:
      ```bash
-     npx --yes @juexibobi/private-desktop-mcp@latest setup-client claude-code --hub --dry-run --json
+     node bin/cli.mjs setup-client claude-code --hub --dry-run --json
      ```
 
 ## Current canonical endpoint
 
 ```text
-https://private-desktop-device-relay.ljx2043979076.workers.dev/mcp
+https://your-worker.example.invalid/mcp
 ```
 
 ## Pairing devices

@@ -1,5 +1,7 @@
 # AGENTS.md — Guide for AI Agents Operating and Maintaining Private Desktop MCP
 
+> **Self-hosted fork:** use the audited local checkout, not the upstream npm package. Set `PCC_RELAY_URL` to your own HTTPS Worker before any cloud operation; `.invalid` addresses are placeholders. Start in a disposable VM with read-only access. The directory policy is not an OS sandbox.
+
 This document defines the behavioral contracts for AI coding agents working with **Private Desktop MCP (`@juexibobi/private-desktop-mcp`)** in two roles:
 
 1. **Operator Mode (User Usage & Remote Multi-Device Orchestration)** — when a user asks you to connect their machine, configure an MCP client, inspect paired desktops, run commands across multiple computers, or manage read-only guardrails.
@@ -14,9 +16,9 @@ This document defines the behavioral contracts for AI coding agents working with
 Always run non-destructive JSON preflight checks before changing local configuration or starting a connector:
 
 ```bash
-npx --yes @juexibobi/private-desktop-mcp@latest doctor --json
-npx --yes @juexibobi/private-desktop-mcp@latest status --json
-npx --yes @juexibobi/private-desktop-mcp@latest report --json
+node bin/cli.mjs doctor --json
+node bin/cli.mjs status --json
+node bin/cli.mjs report --json
 ```
 
 ### 2. Configuring an AI Client (`setup-client`)
@@ -25,7 +27,7 @@ Follow the preview-before-confirm contract in [docs/agent-install.md](docs/agent
 
 1. Preview the exact configuration change with `--dry-run --json` first:
    ```bash
-   npx --yes @juexibobi/private-desktop-mcp@latest setup-client <client> --dry-run --json
+   node bin/cli.mjs setup-client <client> --dry-run --json
    ```
    Supported `<client>` values: `claude-code`, `claude-desktop`, `cursor`, `vscode`, `codex`, `gemini`, `windsurf`, `all`.
 2. Show the user the target file path and preview, wait for confirmation, then apply without `--dry-run`.
@@ -34,33 +36,33 @@ Follow the preview-before-confirm contract in [docs/agent-install.md](docs/agent
 
 - **All-in-One Unified Mode (`up` — recommended default: Turbo Engine + Cloudflare + auto-Tailscale P2P)**:
   ```bash
-  npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp up --json
+  node bin/cli.mjs up --json
   ```
   *(Add `--bridge-tailnet` so Cloud AI can also call other Tailscale nodes via `turbo_tailnet_peers` / `turbo_tailnet_call`, `--with-hub` to embed the local Mesh Hub, or `--fast-only` for <30ms Turbo-only mode without Desktop Commander.)*
 - **Cloudflare Relay (legacy connect mode)**:
   ```bash
-  npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp connect --json
+  node bin/cli.mjs connect --json
   ```
 - **Tailscale P2P Node (zero Cloudflare, zero pairing)**:
   ```bash
-  npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp serve --json
+  node bin/cli.mjs serve --json
   ```
 - **Hybrid Dual-Transport (BOTH Tailscale P2P AND Cloudflare Relay simultaneously)**:
   ```bash
-  npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp connect --hybrid --json
+  node bin/cli.mjs connect --hybrid --json
   ```
 - **Zero-Server Multi-Device Tailnet Mesh Hub (on AI client machine or homelab)**:
   ```bash
-  npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp hub --json
+  node bin/cli.mjs hub --json
   ```
   *(Pass `--expose-tailscale` to serve the hub to the whole tailnet, `--with-local` to also include this machine, or `--peer [name=]url` for static peers.)*
 - **Least-privilege read-only + directory jail mode (recommended for untrusted or exploratory sessions)**:
   ```bash
-  npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp serve --readonly --allow-dir <workspace_path> --json
+  node bin/cli.mjs serve --readonly --allow-dir <workspace_path> --json
   ```
 - **Aggregating additional local stdio MCP servers alongside Desktop Commander**:
   ```bash
-  npx --yes --prefer-online --package=@juexibobi/private-desktop-mcp@latest -- private-desktop-mcp connect --servers ./client-configs/servers.example.json
+  node bin/cli.mjs connect --servers ./client-configs/servers.example.json
   ```
 - When using Cloudflare mode and a machine is not paired yet, `--json` emits a structured event:
   ```json

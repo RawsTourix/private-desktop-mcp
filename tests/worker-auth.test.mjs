@@ -134,7 +134,7 @@ test("verifyAccessJwt refreshes cached JWKS automatically on key rotation (unkno
   assert.equal(callCount, 2);
 });
 
-test("authenticateOwnerRequest fails closed without verifier config unless ctx.access or legacy opt-in is set", async () => {
+test("authenticateOwnerRequest fails closed without verifier config unless trusted runtime ctx.access is set", async () => {
   const reqWithHeader = new Request("https://example.workers.dev/mcp", {
     headers: { "cf-access-jwt-assertion": "a." + b64url(JSON.stringify({ email: "legacy@example.com" })) + ".c" }
   });
@@ -152,16 +152,7 @@ test("authenticateOwnerRequest fails closed without verifier config unless ctx.a
   assert.equal(nativeCtx.verified, true);
   assert.equal(nativeCtx.actor, "native@example.com");
 
-  // Explicit legacy opt-in works for well-formed 3-part JWT and rejects garbage
-  const legacyOk = await authenticateOwnerRequest(reqWithHeader, { ALLOW_UNVERIFIED_ACCESS_HEADER: "true" });
-  assert.equal(legacyOk.ok, true);
-  assert.equal(legacyOk.verified, false);
-  assert.equal(legacyOk.actor, "legacy@example.com");
-
-  const legacyBad = await authenticateOwnerRequest(
-    new Request("https://example.workers.dev/mcp", { headers: { "cf-access-jwt-assertion": "not-a-jwt" } }),
-    { ALLOW_UNVERIFIED_ACCESS_HEADER: "true" }
-  );
-  assert.equal(legacyBad.ok, false);
-  assert.equal(legacyBad.status, 403);
+  const legacy = await authenticateOwnerRequest(reqWithHeader, { ALLOW_UNVERIFIED_ACCESS_HEADER: "true" });
+  assert.equal(legacy.ok, false);
+  assert.equal(legacy.status, 503);
 });

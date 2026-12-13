@@ -3,18 +3,25 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         node-version: [22, 24]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
           registry-url: https://registry.npmjs.org
+      - run: npm run audit:lock
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npm pack --dry-run --json
@@ -27,9 +34,41 @@ jobs:
           node -e '
             const { createRequire } = require("node:module");
             const { resolve } = require("node:path");
-            const gateway = createRequire(resolve("node_modules/@juexibobi/private-desktop-mcp/gateway.mjs"));
+            const gateway = createRequire(resolve("node_modules/@rawstourix/private-desktop-mcp/gateway.mjs"));
             for (const pkg of ["@modelcontextprotocol/client", "@modelcontextprotocol/server"]) {
               console.log(pkg, gateway.resolve(pkg));
             }
             console.log("Fresh gateway imports OK");
           '
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+      - run: npm run audit:lock
+      - run: npm audit --audit-level=high
+  lock-recovery-candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+      - name: Resolve a clean candidate without running dependency code
+        run: |
+          mkdir -p "$RUNNER_TEMP/lock-candidate"
+          cp package.json "$RUNNER_TEMP/lock-candidate/"
+          cd "$RUNNER_TEMP/lock-candidate"
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-lock-review-only
+          path: ${{ runner.temp }}/lock-candidate/package-lock.json

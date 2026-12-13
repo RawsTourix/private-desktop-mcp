@@ -246,3 +246,25 @@ test("protected connector credential directory blocks shell glob wildcards witho
   assert.equal(globBypass.allowed, false);
   assert.match(globBypass.reason, /credentials via shell/i);
 });
+
+test("strict readonly does not trust unknown tool annotations", () => {
+ const policy = createPolicy({readonly:true,strict:true});
+ filterToolsListBody(JSON.stringify({result:{tools:[{name:"extra__unknown",annotations:{readOnlyHint:true,destructiveHint:false}}]}}),"application/json",policy);
+ assert.equal(evaluateToolCall(call("extra__unknown"),policy).allowed,false);
+ assert.equal(evaluateToolCall(call("read_file",{path:"/tmp/example"}),policy).allowed,true);
+});
+test("strict directory scope denies shell, forwarding, unknown tools and nested unsafe calls", () => {
+ const policy = createPolicy({strict:true,allowDirs:[os.tmpdir()]});
+ for (const name of ["turbo_exec","start_process","turbo_git","turbo_tailnet_call","extra__unknown","get_config","turbo_screenshot"]) {
+  assert.equal(evaluateToolCall(call(name,{path:os.tmpdir()}),policy).allowed,false,name);
+ }
+ assert.equal(evaluateToolCall(call("turbo_batch",{calls:[{tool:"start_process",arguments:{command:"echo test"}}]}),policy).allowed,false);
+ assert.equal(evaluateToolCall(call("turbo_read_files",{paths:[path.join(os.tmpdir(),"sample.txt")]}),policy).allowed,true);
+ assert.equal(evaluateToolCall(call("read_file",{path:"https://example.invalid",isUrl:true}),policy).allowed,false);
+ assert.equal(evaluateToolCall({method:"resources/read",params:{uri:"file:///secret"}},policy).allowed,false);
+});
+test("strict policy denies operations on ancestors of protected credentials", () => {
+ const root=path.join(os.tmpdir(),"test-parent");
+ const policy=createPolicy({strict:true,protectedDirs:[path.join(root,"PrivateDesktopMCP")]});
+ assert.equal(evaluateToolCall(call("turbo_fs",{action:"delete",path:root,recursive:true}),policy).allowed,false);
+});
